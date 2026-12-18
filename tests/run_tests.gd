@@ -13,6 +13,9 @@ func _init() -> void:
 	test_shot_variety()
 	test_match_rules()
 	test_leg_side_yorkers()
+	test_formats()
+	test_running()
+	test_cards_and_match()
 	test_ai_balance()
 	print("\n%d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -69,7 +72,7 @@ func test_review_categories() -> void:
 	a = LbwEngine.analyse(track(Vector3(0.25, 0.036, 2.0), Vector3(0.05, 0.3, 1.5), Vector3(0.0, 0.3, 0.0)))
 	r = LbwEngine.review(a, true)
 	check(not r["out"] and r["status"] == LbwEngine.STATUS_SUCCESSFUL, "out overturned: pitched outside leg")
-	var ms := MatchState.new(3)
+	var ms := MatchState.new(MatchFormat.t20(3))
 	ms.use_review("batting", LbwEngine.STATUS_UMPIRES_CALL)
 	check(ms.reviews["batting"] == 2, "umpire's call does not cost a review")
 	ms.use_review("batting", LbwEngine.STATUS_UNSUCCESSFUL)
@@ -108,8 +111,10 @@ func test_delivery_accuracy() -> void:
 func test_fielding_restrictions() -> void:
 	print("Fielding restrictions (clause 28.7)")
 	for style in ["pace", "spin"]:
-		var pp := Fielding.field_for(style, true)
-		var later := Fielding.field_for(style, false)
+		var pp := Fielding.field_for(style, 2)
+		var later := Fielding.field_for(style, 5)
+		var middle := Fielding.field_for(style, 4)
+		check(Fielding.count_outside_circle(middle) <= 4, "%s ODI middle overs: at most 4 outside" % style)
 		check(pp.size() == 11 and later.size() == 11, "%s: 11 fielders" % style)
 		check(Fielding.count_outside_circle(pp) <= 2, "%s powerplay: at most 2 outside the circle (%d)" % [style, Fielding.count_outside_circle(pp)])
 		check(Fielding.count_outside_circle(later) <= 5, "%s after powerplay: at most 5 outside (%d)" % [style, Fielding.count_outside_circle(later)])
@@ -131,7 +136,7 @@ func test_shot_variety() -> void:
 
 func test_match_rules() -> void:
 	print("Match rules (T20I)")
-	var ms := MatchState.new(2)
+	var ms := MatchState.new(MatchFormat.t20(2))
 	ms.record({"runs": 0, "no_ball": true})
 	check(ms.runs == 1 and ms.legal_balls == 0 and ms.free_hit_now, "no ball: 1 run, not a legal ball, free hit next")
 	var note := ms.record({"runs": 0, "wicket": "Bowled"})
@@ -142,7 +147,7 @@ func test_match_rules() -> void:
 	check(ms.free_hit_now, "free hit carries over when the free-hit ball is a wide")
 	ms.record({"runs": 4})
 	check(ms.runs == 7, "score adds up (got %d)" % ms.runs)
-	var ms2 := MatchState.new(2)
+	var ms2 := MatchState.new(MatchFormat.t20(2))
 	ms2.record({"runs": 0, "fast_short": true})
 	check(ms2.fast_short_would_be_no_ball(), "second fast short ball in a T20I over would be a no ball")
 	for i in 5:
@@ -192,9 +197,14 @@ func test_ai_balance() -> void:
 		var k: String = r["kind"]
 		kinds[k] = kinds.get(k, 0) + 1
 		if k == "hit" or k == "edge":
-			var fr := Fielding.resolve(r["pos"], r["exit_vel"], Fielding.field_for(style, false), rng)
+			var fr := Fielding.resolve(r["pos"], r["exit_vel"], Fielding.field_for(style, 5), rng)
 			if fr["kind"] == "caught":
 				outs["caught"] = outs.get("caught", 0) + 1
+			elif fr["kind"] == "fielded":
+				var run := Running.simulate(fr, 0.55, rng)
+				runs += run.runs
+				if not run.run_out.is_empty():
+					outs["run out"] = outs.get("run out", 0) + 1
 			else:
 				runs += int(fr["runs"])
 		elif k == "bowled" or k == "stumped":
@@ -212,3 +222,83 @@ func test_ai_balance() -> void:
 	check(rpo > 5.0 and rpo < 11.0, "run rate looks like T20 cricket (%.2f rpo)" % rpo)
 	check(balls_per_wicket > 12.0 and balls_per_wicket < 40.0, "wickets fall at a T20-like rate (%.1f balls each)" % balls_per_wicket)
 	check(outs.size() >= 3, "several ways of getting out occur (%d)" % outs.size())
+
+
+func test_formats() -> void:
+	print("Formats (ICC T20I / ODI playing conditions)")
+	var odi := MatchFormat.odi()
+	check(odi.max_outside(1) == 2 and odi.max_outside(10) == 2, "ODI overs 1-10: 2 outside the circle")
+	check(odi.max_outside(11) == 4 and odi.max_outside(40) == 4, "ODI overs 11-40: 4 outside")
+	check(odi.max_outside(41) == 5 and odi.max_outside(50) == 5, "ODI overs 41-50: 5 outside")
+	check(odi.max_bowler_overs == 10 and odi.fast_short_per_over == 2, "ODI: 10 overs a bowler, 2 bouncers an over")
+	var t20 := MatchFormat.t20()
+	check(t20.is_powerplay(6) and not t20.is_powerplay(7), "T20I powerplay is overs 1-6")
+	check(t20.max_outside(7) == 5 and t20.max_bowler_overs == 4 and t20.fast_short_per_over == 1, "T20I: 5 outside later, 4 overs a bowler, 1 bouncer")
+
+
+func test_running() -> void:
+	print("Running between the wickets")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var deep := {"kind": "fielded", "t": 4.0, "point": Vector3(30.0, 0, 55.0)}
+	var r := Running.simulate(deep, 0.5, rng)
+	check(r.runs >= 2 and r.run_out.is_empty(), "ball fielded deep after 4 s: two or more, safely (%d)" % r.runs)
+	var quick := {"kind": "fielded", "t": 0.7, "point": Vector3(-6.0, 0, 9.0)}
+	r = Running.simulate(quick, 0.3, rng)
+	check(r.runs == 0 and r.run_out.is_empty(), "cautious batters do not run when it is fielded at once")
+	var outs := 0
+	var n := 300
+	for i in n:
+		var risky := {"kind": "fielded", "t": rng.randf_range(1.2, 2.2), "point": Vector3(rng.randf_range(-25, 25), 0, rng.randf_range(5, 25))}
+		var rr := Running.new()
+		rr.start(risky, 0.5, rng)
+		rr.user_call = true      # you keep calling "yes"
+		while not rr.finished:
+			rr.step(1.0 / 60.0, rng)
+		if not rr.run_out.is_empty():
+			outs += 1
+	check(outs > n * 0.1, "pushing for extra runs gets batters run out (%d of %d)" % [outs, n])
+	var ms := MatchState.new(MatchFormat.t20(2))
+	var ns: String = ms.batters[ms.non_striker]["name"]
+	ms.record({"runs": 1, "wicket": "Run out", "out_batter": "non_striker"})
+	check(ms.wickets == 1 and ms.batters[1]["out"] == "Run out" and ms.batters[0]["out"] == "", "run out at the non-striker's end dismisses %s" % ns)
+	check(ms.runs == 1, "the completed run counts before the run out")
+
+
+func test_cards_and_match() -> void:
+	print("Cards, bowling changes and results")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	var fmt := MatchFormat.t20(20)
+	var st := MatchState.new(fmt, Team.make("Coastal Kings"), Team.make("Highland Tigers"))
+	var consecutive := false
+	var prev := ""
+	for over in 20:
+		var b := Match.pick_bowler(st, rng)
+		if b == prev:
+			consecutive = true
+		prev = b
+		st.set_bowler(b)
+		for ball in 6:
+			st.record({"runs": 1})
+	check(not consecutive, "no bowler bowls two overs in a row")
+	var most := 0
+	for n in st.bowler_cards:
+		most = maxi(most, st.overs_bowled(n))
+	check(most <= 4, "no T20 bowler bowls more than 4 overs (max %d)" % most)
+	check(st.batting_card_lines().size() == 2 and st.bowling_card_lines().size() >= 5, "scorecard lists batters and bowlers")
+	var m := Match.new(MatchFormat.t20(2), Team.make("Coastal Kings"), Team.make("Metro Strikers"))
+	m.start(0, 0, "bat")
+	m.current().runs = 30
+	check(m.next_innings() and m.current().target == 31, "second innings chases first-innings score + 1")
+	m.current().runs = 31
+	m.current().wickets = 3
+	m.current().legal_balls = 9
+	check(not m.next_innings() and m.result_text.begins_with("Metro Strikers won by 7 wickets"), "chase result: %s" % m.result_text)
+	var m2 := Match.new(MatchFormat.t20(2), Team.make("Coastal Kings"), Team.make("Metro Strikers"))
+	m2.start(1, 1, "bat")
+	m2.current().runs = 25
+	m2.next_innings()
+	m2.current().runs = 20
+	m2.next_innings()
+	check(m2.result_text == "Metro Strikers won by 5 runs", "defended total: %s" % m2.result_text)

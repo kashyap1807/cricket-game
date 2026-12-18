@@ -61,10 +61,13 @@ static func decide(d: Delivery, flight: Dictionary, skill: float, aggression: fl
 		else:
 			return {"leave": true, "foot": "stance"}
 	elif length == "short":
+		# Only hit it in the air when it sits up at chest height; a low short ball is pulled or cut along the ground.
+		var back := BallSim.state_at_z(samples, BallResolver.contact_z("back"))
+		var high := not back.is_empty() and (back["pos"] as Vector3).y > 0.85
 		if x < -0.15:
-			shot.merge({"foot": "back", "type": "loft" if attack and rng.randf() < 0.4 else "ground", "angle": rng.randf_range(-105.0, -80.0)}, true)
+			shot.merge({"foot": "back", "type": "loft" if attack and high and rng.randf() < 0.4 else "ground", "angle": rng.randf_range(-105.0, -80.0)}, true)
 		else:
-			shot.merge({"foot": "back", "type": "loft" if attack else "ground", "angle": rng.randf_range(60.0, 100.0)}, true)
+			shot.merge({"foot": "back", "type": "loft" if attack and high else "ground", "angle": rng.randf_range(60.0, 100.0)}, true)
 	elif length == "good":
 		if not hitting and x < -0.15 and not attack:
 			return {"leave": true, "foot": "stance"}
