@@ -1,0 +1,7 @@
+# Normalize line endings for all text files (Godot recommends LF)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ogg binary
+*.wav binary
+*.glb binary
