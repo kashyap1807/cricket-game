@@ -38,6 +38,18 @@ static func odi(overs_: int = 50) -> MatchFormat:
 	return f
 
 
+## Appendix F: one over a side, the last over's fielding restrictions, one review per side.
+func super_over() -> MatchFormat:
+	var f := MatchFormat.new()
+	f.name = "Super Over"
+	f.overs = 1
+	f.max_bowler_overs = 1
+	f.fast_short_per_over = fast_short_per_over
+	f.reviews = 1
+	f.powerplays = [[1, 1, max_outside(overs)]]
+	return f
+
+
 static func by_name(n: String) -> MatchFormat:
 	match n:
 		"Quick 5 overs":

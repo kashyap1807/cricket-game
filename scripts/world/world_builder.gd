@@ -57,7 +57,7 @@ float cracks(vec2 p) {
 }
 void fragment() {
 	vec2 p = wp.xz;
-	vec3 base = vec3(0.56, 0.48, 0.34);
+	vec3 base = vec3(0.47, 0.39, 0.26);
 	float n = noise(p * 2.0) * 0.5 + noise(p * 9.0) * 0.5;
 	vec3 col = base * (0.88 + 0.2 * n);
 	// A strip of grass cover down the middle, bare and darker on a good length.
@@ -149,10 +149,10 @@ static func cylinder(r: float, h: float, m: Material, pos: Vector3, parent: Node
 ## Returns a Dictionary of the nodes the game needs to drive (players are built by Actors).
 static func build(root: Node3D, home: Color, away: Color) -> Dictionary:
 	var w := {}
-	_environment(root)
+	_environment(root, w)
 	_ground(root)
 	_pitch(root)
-	w["screen"] = _stadium(root, home, away)
+	w["screen"] = _stadium(root, home, away, w)
 	w["stumps_striker"] = _wicket(root, 0.0)
 	w["stumps_bowler"] = _wicket(root, Dims.PITCH_LENGTH)
 
@@ -200,7 +200,7 @@ static func build(root: Node3D, home: Color, away: Color) -> Dictionary:
 	return w
 
 
-static func _environment(root: Node3D) -> void:
+static func _environment(root: Node3D, w: Dictionary) -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
@@ -229,6 +229,9 @@ static func _environment(root: Node3D) -> void:
 	sun.directional_shadow_max_distance = 160.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	root.add_child(sun)
+	w["env"] = env
+	w["sky"] = sm
+	w["sun"] = sun
 
 
 static func _ground(root: Node3D) -> void:
@@ -278,7 +281,7 @@ static func _wicket(root: Node3D, z: float) -> Node3D:
 
 
 ## Tiered stands full of spectators, a roof, floodlights, sightscreens, the rope, boards and a big screen.
-static func _stadium(root: Node3D, home: Color, away: Color) -> Label3D:
+static func _stadium(root: Node3D, home: Color, away: Color, w: Dictionary) -> Label3D:
 	var c := Dims.PITCH_CENTRE
 	var concrete := mat(Color(0.55, 0.56, 0.6), 1.0)
 	concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -330,12 +333,29 @@ static func _stadium(root: Node3D, home: Color, away: Color) -> Label3D:
 
 	# Floodlight towers.
 	var pole_m := mat(Color(0.7, 0.72, 0.75), 0.4)
+	var head_m := glow(Color(1.0, 0.98, 0.9), 2.2)
+	var lights: Array = []
 	for i in 4:
 		var a := TAU * (i + 0.5) / 4.0
 		var p := c + Vector3(sin(a), 0, cos(a)) * 118.0
 		cylinder(0.9, 58.0, pole_m, p + Vector3(0, 29.0, 0), root)
-		var head := box(Vector3(12.0, 7.0, 1.2), glow(Color(1.0, 0.98, 0.9), 2.2), p + Vector3(0, 58.0, 0), root)
+		var head := box(Vector3(12.0, 7.0, 1.2), head_m, p + Vector3(0, 58.0, 0), root)
 		head.look_at(c + Vector3(0, 10, 0), Vector3.UP)
+		# The floodlight itself: off by day.
+		var spot := SpotLight3D.new()
+		spot.spot_range = 260.0
+		spot.spot_angle = 52.0
+		spot.spot_angle_attenuation = 0.35
+		spot.spot_attenuation = 0.4
+		spot.light_color = Color(1.0, 0.97, 0.9)
+		spot.light_energy = 0.0
+		spot.shadow_enabled = i < 2
+		spot.visible = false
+		root.add_child(spot)
+		spot.look_at_from_position(p + Vector3(0, 56.0, 0), c + Vector3(0, 0, 0), Vector3.UP)
+		lights.append(spot)
+	w["floodlights"] = lights
+	w["flood_mat"] = head_m
 
 	# Sightscreens behind both ends.
 	for z_end in [-57.5, 77.6]:
@@ -444,3 +464,31 @@ static func _crowd(root: Node3D, home: Color, away: Color) -> void:
 	hmi.material_override = m
 	hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(hmi)
+
+
+## Day or a floodlit night.
+static func set_night(w: Dictionary, night: bool) -> void:
+	var sky: ProceduralSkyMaterial = w["sky"]
+	var env: Environment = w["env"]
+	var sun: DirectionalLight3D = w["sun"]
+	if night:
+		sky.sky_top_color = Color(0.01, 0.015, 0.05)
+		sky.sky_horizon_color = Color(0.05, 0.06, 0.12)
+		sky.ground_horizon_color = Color(0.05, 0.06, 0.12)
+		env.ambient_light_energy = 0.25
+		env.glow_intensity = 0.9
+		sun.light_energy = 0.12
+		sun.light_color = Color(0.6, 0.7, 1.0)
+		(w["flood_mat"] as StandardMaterial3D).emission_energy_multiplier = 7.0
+	else:
+		sky.sky_top_color = Color(0.22, 0.45, 0.82)
+		sky.sky_horizon_color = Color(0.7, 0.8, 0.92)
+		sky.ground_horizon_color = Color(0.7, 0.8, 0.92)
+		env.ambient_light_energy = 0.85
+		env.glow_intensity = 0.35
+		sun.light_energy = 1.3
+		sun.light_color = Color(1, 1, 1)
+		(w["flood_mat"] as StandardMaterial3D).emission_energy_multiplier = 2.2
+	for l in w["floodlights"]:
+		(l as SpotLight3D).visible = night
+		(l as SpotLight3D).light_energy = 7.0 if night else 0.0

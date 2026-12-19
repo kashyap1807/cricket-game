@@ -24,17 +24,23 @@ var bowler := ""
 var last_over_bowler := ""
 var bowler_cards := {}
 var fow: Array[String] = []
+var max_wickets := 10            # 2 in a Super Over (Appendix F 2)
+var super_over := false
+var banned_bowlers: Array = []   # bowled the previous Super Over (Appendix F 23)
 var _over_conceded := 0
 
 
-func _init(fmt: MatchFormat = null, bat_team: Team = null, bowl_team: Team = null, target_: int = -1) -> void:
+## order: optional batting order (names) - a Super Over uses three chosen batters.
+func _init(fmt: MatchFormat = null, bat_team: Team = null, bowl_team: Team = null, target_: int = -1, order: Array = []) -> void:
 	format = fmt if fmt != null else MatchFormat.t20(3)
 	batting = bat_team if bat_team != null else Team.make("Coastal Kings")
 	bowling = bowl_team if bowl_team != null else Team.make("Highland Tigers")
 	target = target_
 	reviews = {"batting": format.reviews, "fielding": format.reviews}
-	for p in batting.players:
-		batters.append({"name": p["name"], "runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": "", "bat": p["bat"]})
+	var names: Array = order if not order.is_empty() else batting.players.map(func(p): return p["name"])
+	for n in names:
+		var p := batting.player(n)
+		batters.append({"name": n, "runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": "", "bat": p["bat"], "hand": p.get("hand", "R")})
 
 
 var overs_limit: int:
@@ -59,7 +65,7 @@ func fast_short_would_be_no_ball() -> bool:
 
 
 func is_over() -> bool:
-	return wickets >= 10 or legal_balls >= format.overs * 6 or (target > 0 and runs >= target)
+	return wickets >= max_wickets or legal_balls >= format.overs * 6 or (target > 0 and runs >= target)
 
 
 func balls_left() -> int:
@@ -99,7 +105,7 @@ func overs_bowled(n: String) -> int:
 
 ## Law 17.8: no bowler may bowl two overs in a row; the format caps each bowler's overs.
 func can_bowl(n: String) -> bool:
-	return n != last_over_bowler and overs_bowled(n) < format.max_bowler_overs
+	return n != last_over_bowler and overs_bowled(n) < format.max_bowler_overs and n not in banned_bowlers
 
 
 func striker_card() -> Dictionary:
@@ -172,7 +178,7 @@ func record(b: Dictionary) -> String:
 		if wicket != "Run out":
 			bc["wickets"] += 1
 		fow.append("%d-%d (%s, %s)" % [runs, wickets, oc["name"], overs_text()])
-		if wickets < 10 and next_in < batters.size():
+		if wickets < max_wickets and next_in < batters.size():
 			if out_i == striker:
 				striker = next_in
 			else:
@@ -208,7 +214,7 @@ func _swap() -> void:
 
 func batter_line(i: int) -> String:
 	var b: Dictionary = batters[i]
-	return "%s%s  %d (%d)" % [b["name"], "*" if i == striker else "", b["runs"], b["balls"]]
+	return "%s%s%s  %d (%d)" % [b["name"], " (LH)" if b.get("hand", "R") == "L" else "", "*" if i == striker else "", b["runs"], b["balls"]]
 
 
 func bowler_line() -> String:

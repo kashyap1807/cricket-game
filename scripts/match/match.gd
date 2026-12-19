@@ -9,6 +9,9 @@ var innings: Array = []        # MatchState per innings
 var toss_text := ""
 var result_text := ""
 var finished := false
+var super_overs := 0                 # Super Overs started so far
+var so_dismissed := {}               # team name -> batters out in any Super Over (Appendix F 22)
+var so_bowler := {}                  # team name -> bowler of their previous Super Over (Appendix F 23)
 
 
 func _init(fmt: MatchFormat, your_team: Team, opponent: Team) -> void:
@@ -38,24 +41,58 @@ func batting_index() -> int:
 
 ## Call when the current innings is complete. Returns false when the match is over.
 func next_innings() -> bool:
-	if innings.size() == 1:
+	var n := innings.size()
+	if n == 1:
 		var first: MatchState = innings[0]
 		innings.append(MatchState.new(format, teams[1 - batting_first], teams[batting_first], first.runs + 1))
+		return true
+	var last: MatchState = innings[n - 1]
+	if last.super_over:
+		for b in last.batters:
+			if b["out"] != "":
+				(so_dismissed[last.batting.name] as Array).append(b["name"])
+		so_bowler[last.bowling.name] = last.bowler if last.bowler != "" else last.last_over_bowler
+	if n % 2 == 1:
+		# Second half of a Super Over: the other side chases.
+		_add_super_over_innings(last.bowling, last.batting, last.runs + 1)
+		return true
+	var first_half: MatchState = innings[n - 2]
+	if last.runs == first_half.runs:
+		# Tied (the match or a Super Over): play a Super Over. The side that batted second bats first (Appendix F 11, 19).
+		super_overs += 1
+		if super_overs == 1:
+			so_dismissed = {teams[0].name: [], teams[1].name: []}
+		_add_super_over_innings(last.batting, last.bowling, -1)
 		return true
 	finished = true
 	result_text = compute_result()
 	return false
 
 
+func _add_super_over_innings(bat: Team, bowl: Team, target: int) -> void:
+	var out: Array = so_dismissed.get(bat.name, [])
+	var eligible: Array = bat.players.filter(func(p): return p["name"] not in out)
+	eligible.sort_custom(func(a, b): return float(a["bat"]) > float(b["bat"]))
+	var order: Array = eligible.slice(0, 3).map(func(p): return p["name"])
+	var st := MatchState.new(format.super_over(), bat, bowl, target, order)
+	st.max_wickets = mini(2, order.size() - 1)
+	st.super_over = true
+	if so_bowler.has(bowl.name):
+		st.banned_bowlers = [so_bowler[bowl.name]]
+	innings.append(st)
+
+
 func compute_result() -> String:
-	var a: MatchState = innings[0]
-	var b: MatchState = innings[1]
+	var n := innings.size()
+	var a: MatchState = innings[n - 2]
+	var b: MatchState = innings[n - 1]
+	if b.super_over:
+		var winner := b.batting.name if b.runs > a.runs else a.batting.name
+		return "%s won the Super Over%s" % [winner, "" if super_overs == 1 else " (after %d Super Overs)" % super_overs]
 	if b.runs >= b.target:
 		var wk := 10 - b.wickets
 		return "%s won by %d wicket%s (%d ball%s left)" % [b.batting.name, wk, "" if wk == 1 else "s",
 			b.balls_left(), "" if b.balls_left() == 1 else "s"]
-	if b.runs == a.runs:
-		return "Match tied"
 	var margin := a.runs - b.runs
 	return "%s won by %d run%s" % [a.batting.name, margin, "" if margin == 1 else "s"]
 

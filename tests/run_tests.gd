@@ -16,6 +16,8 @@ func _init() -> void:
 	test_formats()
 	test_running()
 	test_cards_and_match()
+	test_super_over()
+	test_conditions()
 	test_ai_balance()
 	print("\n%d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -100,6 +102,9 @@ func test_delivery_accuracy() -> void:
 	straight.seam = 0.0
 	straight.solve_release()
 	var outswing := Delivery.make("pace", "Outswinger", Vector3(-0.05, 0.0, 6.0), 135.0, rng)
+	outswing.swing = -4.0      # middle of the outswinger range, so the check does not depend on the random draw
+	outswing.seam = 0.0
+	outswing.solve_release()
 	var s1: Vector3 = BallSim.state_at_z(BallSim.simulate_delivery(straight)["samples"], 0.0)["pos"]
 	var s2: Vector3 = BallSim.state_at_z(BallSim.simulate_delivery(outswing)["samples"], 0.0)["pos"]
 	check(s1.x - s2.x > 0.08, "outswinger finishes further to the off side than a straight one (%.2f m)" % (s1.x - s2.x))
@@ -302,3 +307,60 @@ func test_cards_and_match() -> void:
 	m2.current().runs = 20
 	m2.next_innings()
 	check(m2.result_text == "Metro Strikers won by 5 runs", "defended total: %s" % m2.result_text)
+
+
+func test_super_over() -> void:
+	print("Super Over (Appendix F)")
+	var m := Match.new(MatchFormat.t20(2), Team.make("Coastal Kings"), Team.make("Metro Strikers"))
+	m.start(0, 0, "bat")
+	m.current().runs = 30
+	m.next_innings()
+	m.current().runs = 30
+	m.current().legal_balls = 12
+	check(m.next_innings(), "a tied match goes to a Super Over")
+	var so1: MatchState = m.current()
+	check(so1.super_over and so1.batting.name == "Metro Strikers", "the side that batted second bats first in the Super Over")
+	check(so1.format.overs == 1 and so1.max_wickets == 2 and so1.batters.size() == 3, "one over, two wickets, three batters")
+	check(so1.reviews["batting"] == 1 and so1.max_outside() == 5, "one review each, last-over fielding restrictions")
+	so1.set_bowler("Ishaan Rao")
+	so1.record({"runs": 0, "wicket": "Bowled"})
+	var out_name: String = so1.batters[0]["name"]
+	so1.runs = 10
+	so1.legal_balls = 6
+	check(m.next_innings() and m.current().target == 11, "the other side chases the Super Over score + 1")
+	var so2: MatchState = m.current()
+	so2.set_bowler("Vikram Joshi")
+	so2.runs = 10
+	so2.legal_balls = 6
+	check(m.next_innings(), "a tied Super Over means another one")
+	var so3: MatchState = m.current()
+	check(so3.batting.name == "Coastal Kings", "the side batting second in the last Super Over bats first in the next")
+	var names: Array = so3.batters.map(func(b): return b["name"])
+	check(not names.has(out_name) or so3.batting.name != so1.batting.name, "batters out in a Super Over cannot bat again")
+	check("Vikram Joshi" in so3.banned_bowlers, "the previous Super Over's bowler cannot bowl the next one")
+	so3.runs = 5
+	so3.legal_balls = 6
+	m.next_innings()
+	var so4: MatchState = m.current()
+	var names4: Array = so4.batters.map(func(b): return b["name"])
+	check(not names4.has(out_name), "%s, out in the first Super Over, is not picked again" % out_name)
+	so4.runs = 6
+	check(not m.next_innings() and m.result_text == "Metro Strikers won the Super Over (after 2 Super Overs)", "result: %s" % m.result_text)
+
+
+func test_conditions() -> void:
+	print("Pitch conditions")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var turn := {}
+	for pitch in ["Balanced", "Dusty turner", "Green seamer"]:
+		Delivery.pitch = pitch
+		var t_sum := 0.0
+		var s_sum := 0.0
+		for i in 200:
+			t_sum += absf(Delivery.make("spin", "Off-break", Vector3(-0.2, 0, 4.5), 86.0, rng).turn)
+			s_sum += absf(Delivery.make("pace", "Off-cutter", Vector3(-0.1, 0, 6.0), 135.0, rng).seam)
+		turn[pitch] = [t_sum / 200.0, s_sum / 200.0]
+	Delivery.pitch = "Balanced"
+	check(turn["Dusty turner"][0] > turn["Balanced"][0] * 1.4, "a dusty pitch turns more (%.2f v %.2f m/s)" % [turn["Dusty turner"][0], turn["Balanced"][0]])
+	check(turn["Green seamer"][1] > turn["Balanced"][1] * 1.5, "a green pitch seams more (%.2f v %.2f m/s)" % [turn["Green seamer"][1], turn["Balanced"][1]])

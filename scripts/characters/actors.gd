@@ -27,6 +27,17 @@ var _signal_until := 0.0
 var _bowl_style := "pace"
 var _ball_pos := Vector3.ZERO
 var batters_running := false
+## -1 while a left-hander is on strike: everything on the field is shown mirrored (the game logic is not).
+var mirror := 1.0
+
+
+func M(p: Vector3) -> Vector3:
+	return Vector3(p.x * mirror, p.y, p.z)
+
+
+## Side-on stance for the striker; a left-hander is the mirror image of a right-hander.
+func _batter_basis() -> Basis:
+	return Basis.from_scale(Vector3(mirror, 1.0, 1.0)) * Basis(Vector3.UP, PI / 2.0)
 
 
 static func batting_kit(col: Color) -> Dictionary:
@@ -42,7 +53,7 @@ static func fielding_kit(col: Color, keeper: bool = false) -> Dictionary:
 func setup(root_: Node3D, bat_col: Color, field_col: Color) -> void:
 	root = root_
 	batter = _rig(batting_kit(bat_col))
-	batter.rotation.y = PI / 2.0         # right-hander: faces the off side, left shoulder to the bowler
+	batter.rotation.y = PI / 2.0         # side-on: faces the off side, front shoulder to the bowler
 	bat = _make_bat(batter)
 	non_striker = _rig(batting_kit(bat_col))
 	ns_bat = _make_bat(non_striker)
@@ -72,6 +83,7 @@ func set_running(on: bool) -> void:
 	batters_running = on
 	if on:
 		_bat_keys.clear()
+		batter.transform.basis = Basis.IDENTITY
 		batter.set_pose(Poses.STAND, 8.0)
 		non_striker.set_pose(Poses.STAND, 8.0)
 
@@ -97,35 +109,35 @@ func _make_bat(owner: Rig) -> Node3D:
 
 # ------------------------------------------------------------------ between balls
 
-func new_ball(style: String, field: Array) -> void:
+func new_ball(style: String, field: Array, mirror_: float = 1.0) -> void:
+	mirror = mirror_
 	_bowl_style = style
 	batters_running = false
 	_fielder_jobs.clear()
 	_signal = ""
-	batter.position = BATTER_HOME
-	batter.rotation = Vector3(0, PI / 2.0, 0)
+	batter.transform = Transform3D(_batter_basis(), M(BATTER_HOME))
 	batter.snap_pose(Poses.BAT_STANCE)
 	bat.position = BAT_STANCE_POS
 	bat.rotation = BAT_STANCE_ROT
 	_bat_keys.clear()
 
-	non_striker.position = Vector3(1.05, 0.0, 19.6)
+	non_striker.position = M(Vector3(1.05, 0.0, 19.6))
 	non_striker.rotation = Vector3.ZERO
 	non_striker.snap_pose(Poses.STAND)
 	ns_bat.position = Vector3(0.28, 0.85, -0.12)
 	ns_bat.rotation = Vector3(0.4, 0.0, 0.15)
 
-	bowler.position = Vector3(-1.3, 0.0, 34.0) if style == "pace" else Vector3(-0.9, 0.0, 25.5)
+	bowler.position = M(Vector3(-1.3, 0.0, 34.0) if style == "pace" else Vector3(-0.9, 0.0, 25.5))
 	bowler.rotation = Vector3.ZERO
 	bowler.snap_pose(Poses.STAND)
 	bowler.hand_target = {"l": null, "r": null}
 	bowler.hand_global = {"l": null, "r": null}
 
-	umpire.position = Vector3(0.35, 0.0, 22.3)
+	umpire.position = M(Vector3(0.35, 0.0, 22.3))
 	umpire.rotation = Vector3.ZERO
 	umpire.snap_pose(Poses.STAND)
 	umpire.set_pose(Poses.SIGNAL_NONE)
-	leg_umpire.position = Vector3(24.0, 0.0, 1.0)
+	leg_umpire.position = M(Vector3(24.0, 0.0, 1.0))
 	leg_umpire.look_at(Vector3(0.0, 0.0, 1.0), Vector3.UP)
 	leg_umpire.snap_pose(Poses.STAND)
 
@@ -138,7 +150,7 @@ func new_ball(style: String, field: Array) -> void:
 			f.visible = false
 			continue
 		f.visible = true
-		f.position = field[i][1]
+		f.position = M(field[i][1])
 		f.look_at(Vector3(0.0, 0.0, 1.0), Vector3.UP)
 		f.snap_pose(Poses.KEEPER if i == 0 else Poses.STAND)
 		if i == 0:
@@ -147,8 +159,8 @@ func new_ball(style: String, field: Array) -> void:
 
 ## The bowler's approach and action. f: 0..1 through the run-up.
 func runup(f: float, style: String) -> void:
-	var start := Vector3(-1.3, 0.0, 34.0) if style == "pace" else Vector3(-0.9, 0.0, 25.5)
-	var stop := Vector3(-0.52, 0.0, 18.75) if style == "pace" else Vector3(-0.59, 0.0, 19.2)
+	var start := M(Vector3(-1.3, 0.0, 34.0) if style == "pace" else Vector3(-0.9, 0.0, 25.5))
+	var stop := M(Vector3(-0.52, 0.0, 18.75) if style == "pace" else Vector3(-0.59, 0.0, 19.2))
 	var p := start.lerp(stop, f)
 	# Gather and leap into the delivery stride.
 	p.y = maxf(0.0, sin(clampf((f - 0.8) / 0.12, 0.0, 1.0) * PI)) * (0.28 if style == "pace" else 0.1)
@@ -196,7 +208,7 @@ func follow_through(t_since_release: float) -> void:
 	var k := clampf(t_since_release / 0.35, 0.0, 1.0)
 	_set_bowling_arm(lerpf(-PI - 0.3, -TAU + 0.1, k))
 	bowler.set_pose(Poses.BOWL_FOLLOW, 10.0)
-	bowler.position = bowler.position.move_toward(Vector3(0.4, 0.0, 15.8), 0.09)
+	bowler.position = bowler.position.move_toward(M(Vector3(0.4, 0.0, 15.8)), 0.09)
 	bowler.position.y = 0.0
 
 
@@ -232,7 +244,7 @@ func start_shot(shot: Dictionary, contact_in: float) -> void:
 			batter.set_pose(Poses.BAT_BACK_FOOT if foot == "back" else Poses.BAT_FRONT_FOOT, 16.0)
 	if foot == "advance":
 		var tw := root.create_tween()
-		tw.tween_property(batter, "position", BATTER_HOME + Vector3(0.0, 0.0, 1.6), 0.35)
+		tw.tween_property(batter, "position", M(BATTER_HOME + Vector3(0.0, 0.0, 1.6)), 0.35)
 	var contact_pos := Vector3(-0.05, 0.98, -0.4) if foot == "back" else Vector3(-0.45, 0.72, -0.36)
 	_bat_keys = [[t0, bat.position, bat.rotation]]
 	match fam:
@@ -268,7 +280,8 @@ func leave_ball() -> void:
 ## A fielder runs to a point, arriving at arrive_at seconds from now. kind: "catch" | "dive" | "field" | "back_up"
 func fielder_chase(i: int, point: Vector3, arrive_in: float, kind: String) -> void:
 	var r := fielder_rig(i)
-	_fielder_jobs[i] = {"kind": kind, "from": r.position, "to": Vector3(point.x, 0.0, point.z),
+	var p := M(point)
+	_fielder_jobs[i] = {"kind": kind, "from": r.position, "to": Vector3(p.x, 0.0, p.z),
 		"t0": time, "t1": time + maxf(arrive_in, 0.05), "done": false}
 
 

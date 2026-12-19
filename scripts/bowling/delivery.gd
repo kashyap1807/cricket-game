@@ -20,6 +20,16 @@ var bounce_e := 0.5            # vertical restitution of the pitch
 var skid := 0.87               # forward speed kept after pitching
 var no_ball := false
 
+## Match conditions, set from the menu. Multipliers on how much the ball does.
+const PITCHES := {
+	"Balanced": {"seam": 1.0, "swing": 1.0, "turn": 1.0, "bounce": 0.0, "skid": 0.0, "uneven": 0.0},
+	"Green seamer": {"seam": 1.7, "swing": 1.3, "turn": 0.75, "bounce": 0.04, "skid": 0.01, "uneven": 0.0},
+	"Dusty turner": {"seam": 0.8, "swing": 0.9, "turn": 1.6, "bounce": -0.02, "skid": -0.03, "uneven": 0.05},
+	"Flat road": {"seam": 0.55, "swing": 0.7, "turn": 0.7, "bounce": 0.02, "skid": 0.03, "uneven": 0.0},
+}
+static var pitch := "Balanced"
+static var night := false
+
 
 static func make(style_: String, kind_: String, target_: Vector3, base_speed_kmh: float, rng: RandomNumberGenerator) -> Delivery:
 	var d := Delivery.new()
@@ -75,6 +85,13 @@ static func make(style_: String, kind_: String, target_: Vector3, base_speed_kmh
 				d.skid = 0.93
 				d.bounce_e = 0.42
 				spd *= 1.05
+	var c: Dictionary = PITCHES.get(pitch, PITCHES["Balanced"])
+	d.seam *= c["seam"]
+	d.swing *= float(c["swing"]) * (1.2 if night else 1.0)     # the white ball swings more under lights
+	d.turn *= c["turn"]
+	d.drift *= c["turn"]
+	d.bounce_e += float(c["bounce"]) + rng.randf_range(-float(c["uneven"]), float(c["uneven"]))
+	d.skid = clampf(d.skid + float(c["skid"]), 0.6, 0.97)
 	d.speed_kmh = spd * rng.randf_range(0.97, 1.03)
 	d.solve_release()
 	return d

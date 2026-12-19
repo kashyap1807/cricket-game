@@ -183,7 +183,8 @@ func set_in_play(visible_: bool) -> void:
 
 
 func set_score(st: MatchState, mode_name: String, innings_no: int) -> void:
-	score_title.text = "%s v %s  -  %s, innings %d   [%s]" % [st.batting.short, st.bowling.short, st.format.name, innings_no, mode_name]
+	var stage := "SUPER OVER" if st.super_over else "innings %d" % innings_no
+	score_title.text = "%s v %s  -  %s, %s   [%s]" % [st.batting.short, st.bowling.short, st.format.name, stage, mode_name]
 	score_big.text = "%s %s  (%s ov)" % [st.batting.short, st.score_text(), st.overs_text()]
 	if st.target > 0:
 		chase.text = "Need %d off %d balls   (RRR %.2f)" % [maxi(0, st.runs_needed()), st.balls_left(), st.required_rate()]
@@ -218,11 +219,11 @@ func set_bowling(visible_: bool, bowler_name: String, style: String, kinds: Arra
 
 func set_help(mode_name: String) -> void:
 	if mode_name == "BOWL":
-		help.text = "BOWLING\nArrows  move the target on the pitch (Up = fuller)\n1-6  choose the variation   B  change bowler (first ball of an over)\nSPACE  run in, SPACE again to release\nR  review an LBW not-out (DRS)\nK  scorecard   H  hide help   ESC  menu"
+		help.text = "BOWLING\nArrows  move the target on the pitch (Up = fuller)   V  camera\n1-6  choose the variation   B  change bowler (first ball of an over)\nSPACE  run in, SPACE again to release\nR  review an LBW not-out (DRS)\nK  scorecard   H  hide help   ESC  menu"
 	elif mode_name == "AUTO":
 		help.text = "WATCHING (computer v computer)\nK  scorecard   H  hide help   ESC  menu"
 	else:
-		help.text = "BATTING  (hold a direction, press a stroke key as the ball arrives)\nArrows  Left = off side, Right = leg side, Up = straight, Down = fine (none = play the line)\nA  defend    S  ground shot    D  lofted    F  sweep\nhold SHIFT  back foot     C (early)  charge down the track     nothing = leave\nE  call a run / go again     Q  stop / send back     R  review an LBW\nK  scorecard   SPACE  next ball   H  hide help   ESC  menu"
+		help.text = "BATTING  (hold a direction, press a stroke key as the ball arrives)\nArrows  aim at that side of the screen: Up = straight, Down = fine (none = play the line)\nA  defend    S  ground shot    D  lofted    F  sweep\nhold SHIFT  back foot     C (early)  charge down the track     nothing = leave\nE  call a run / go again     Q  stop / send back     R  review an LBW\nK  scorecard   V  camera   SPACE  next ball   H  hide help   ESC  menu"
 
 
 func toggle_help() -> void:

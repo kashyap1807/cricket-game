@@ -13,7 +13,8 @@ const REVIEW_WINDOW_TIME := 5.0
 const REPLAY_TIME := 7.5
 const FORMATS: Array[String] = ["Quick 5 overs", "T10", "T20", "ODI 50"]
 const DIFFICULTIES: Array[String] = ["Easy", "Normal", "Hard"]
-const MENU_ROWS: Array[String] = ["Format", "Your team", "Opponent", "Difficulty", "Toss call", "Mode"]
+const MENU_ROWS: Array[String] = ["Format", "Your team", "Opponent", "Difficulty", "Pitch", "Time", "Toss call", "Mode"]
+const PITCH_NAMES: Array[String] = ["Balanced", "Green seamer", "Dusty turner", "Flat road"]
 
 var rng := RandomNumberGenerator.new()
 var mode := Mode.BAT
@@ -28,7 +29,7 @@ var autoplay := false
 var force_lbw := false
 
 var menu_sel := 0
-var menu := {"Format": 0, "Your team": 0, "Opponent": 1, "Difficulty": 1, "Toss call": 0, "Mode": 0}
+var menu := {"Format": 0, "Your team": 0, "Opponent": 1, "Difficulty": 1, "Pitch": 0, "Time": 0, "Toss call": 0, "Mode": 0}
 var card_page := -1
 
 # Your bowling choices
@@ -60,6 +61,12 @@ var replay_reviewed := false
 var trail_points: Array[Vector3] = []
 var cam_pos := Vector3(0.6, 9.0, 52.0)
 var cam_look := Vector3(0.0, 0.9, 1.5)
+var mir := 1.0
+var sfx: Sfx
+var cam_mode := 0
+const CAM_NAMES: Array[String] = ["Broadcast", "Batter's eye", "Stump cam", "Side-on"]
+var land_t := INF
+var bounce_played := false     # -1 while a left-hander is on strike: the field is shown mirrored, the logic is unchanged
 
 
 func _ready() -> void:
@@ -69,9 +76,16 @@ func _ready() -> void:
 	w = WorldBuilder.build(self, Team.make(Team.ALL[0]).color, Team.make(Team.ALL[1]).color)
 	hud = Hud.new()
 	add_child(hud)
+	sfx = Sfx.new()
+	add_child(sfx)
 	actors = Actors.new()
 	actors.setup(self, Team.make(Team.ALL[0]).color, Team.make(Team.ALL[1]).color)
 	actors.new_ball("pace", Fielding.field_for("pace", 2))
+	if "--night" in args:
+		menu["Time"] = 1
+	for arg in args:
+		if arg.begins_with("--cam="):
+			cam_mode = clampi(int(arg.substr(6)), 0, CAM_NAMES.size() - 1)
 	if "--autoplay" in args:
 		menu["Mode"] = 1
 		_start_match()
@@ -84,6 +98,7 @@ func _ready() -> void:
 func _to_menu() -> void:
 	phase = Phase.MENU
 	phase_t = 0.0
+	sfx.crowd_level(-22.0)
 	hud.set_in_play(false)
 	hud.hide_card()
 	hud.hide_drs()
@@ -113,12 +128,16 @@ func _menu_value(key: String) -> String:
 			return DIFFICULTIES[i]
 		"Toss call":
 			return ["Heads", "Tails"][i]
+		"Pitch":
+			return PITCH_NAMES[i]
+		"Time":
+			return ["Day", "Day/night (floodlights)"][i]
 	return ["Play the match", "Watch computer v computer"][i]
 
 
 func _menu_key(code: int) -> void:
 	var key := MENU_ROWS[menu_sel]
-	var counts := {"Format": FORMATS.size(), "Your team": 4, "Opponent": 4, "Difficulty": 3, "Toss call": 2, "Mode": 2}
+	var counts := {"Format": FORMATS.size(), "Your team": 4, "Opponent": 4, "Difficulty": 3, "Pitch": 4, "Time": 2, "Toss call": 2, "Mode": 2}
 	match code:
 		KEY_UP:
 			menu_sel = (menu_sel + MENU_ROWS.size() - 1) % MENU_ROWS.size()
@@ -137,6 +156,7 @@ func _menu_key(code: int) -> void:
 
 func _start_match() -> void:
 	autoplay = menu["Mode"] == 1
+	_apply_conditions()
 	var fmt := MatchFormat.by_name(FORMATS[menu["Format"]])
 	game = Match.new(fmt, Team.make(Team.ALL[menu["Your team"]]), Team.make(Team.ALL[menu["Opponent"]]))
 	hud.hide_menu()
@@ -150,6 +170,12 @@ func _start_match() -> void:
 	var chose := "bat" if rng.randf() < 0.5 else "bowl"
 	var bat_first := winner if chose == "bat" else 1 - winner
 	_begin_match(bat_first, winner, chose)
+
+
+func _apply_conditions() -> void:
+	Delivery.pitch = PITCH_NAMES[menu["Pitch"]]
+	Delivery.night = menu["Time"] == 1
+	WorldBuilder.set_night(w, Delivery.night)
 
 
 ## Starts a quick match directly (used by the automated play test).
@@ -166,7 +192,8 @@ func _begin_match(bat_first: int, winner: int, chose: String) -> void:
 	game.start(bat_first, winner, chose)
 	hud.hide_menu()
 	_start_innings()
-	hud.show_message(game.toss_text, Hud.AMBER, "%s, %d overs a side" % [game.format.name, game.format.overs], 3.5)
+	hud.show_message(game.toss_text, Hud.AMBER, "%s, %d overs a side  -  %s pitch%s" % [game.format.name, game.format.overs,
+		Delivery.pitch.to_lower(), ", under lights" if Delivery.night else ""], 3.5)
 
 
 func _start_innings() -> void:
@@ -182,6 +209,7 @@ func _start_innings() -> void:
 	card_page = -1
 	hud.set_in_play(true)
 	hud.set_help(_mode_name())
+	sfx.crowd_level(-13.0)
 	if st.target > 0:
 		hud.show_message("%s need %d to win" % [st.batting.name, st.target], Hud.AMBER,
 			"%d balls, required rate %.2f" % [st.balls_left(), st.required_rate()], 3.5)
@@ -245,12 +273,15 @@ func _to_ready() -> void:
 	if st.bowler == "":
 		st.set_bowler(Match.pick_bowler(st, rng))
 		hud.set_commentary("New over: %s (%s)" % [st.bowler, "fast" if _style() == "pace" else "spin"])
+	mir = -1.0 if st.striker_card().get("hand", "R") == "L" else 1.0
+	if autoplay and OS.get_cmdline_user_args().has("--log-frames"):
+		print("frame %d striker %s %s" % [Engine.get_frames_drawn(), st.striker_card()["name"], "LEFT" if mir < 0.0 else "right"])
 	_reset_field()
 
 
 func _reset_field() -> void:
 	field = Fielding.field_for(_style(), st.max_outside())
-	actors.new_ball(_style(), field)
+	actors.new_ball(_style(), field, mir)
 	for key in ["stumps_striker", "stumps_bowler"]:
 		var s: Node3D = w[key]
 		s.rotation = Vector3.ZERO
@@ -316,10 +347,10 @@ func _tick_ready(delta: float) -> void:
 			mv.y += 1.0
 		if Input.is_key_pressed(KEY_DOWN):
 			mv.y -= 1.0
-		aim.x = clampf(aim.x + mv.x * 0.7 * delta, -1.2, 1.0)
+		aim.x = clampf(aim.x + mv.x * mir * 0.7 * delta, -1.2, 1.0)
 		aim.z = clampf(aim.z - mv.y * 4.0 * delta, 0.4, 12.0)
 		marker.visible = true
-		marker.position = Vector3(aim.x, 0.03, aim.z)
+		marker.position = _vis(Vector3(aim.x, 0.03, aim.z))
 		var hint := "SPACE to run in"
 		if st.this_over.is_empty() and st.legal_balls % 6 == 0:
 			hint += "     B to change bowler"
@@ -370,6 +401,12 @@ func _release() -> void:
 		front_foot_nb = rng.randf() < 0.025
 	d = Delivery.make(s, kind, target, _bowler_speed() + rng.randf_range(-3.0, 3.0), rng)
 	flight = BallSim.simulate_delivery(d)
+	land_t = INF
+	bounce_played = false
+	for smp in flight["samples"]:
+		if smp[2]:
+			land_t = smp[0]
+			break
 	fast_short = BallResolver.is_fast_short(d, flight)
 	var bouncer_nb := fast_short and st.fast_short_would_be_no_ball()
 	d.no_ball = front_foot_nb or bouncer_nb
@@ -394,6 +431,9 @@ func _release() -> void:
 
 func _tick_flight(delta: float) -> void:
 	t += delta
+	if not bounce_played and t >= land_t:
+		bounce_played = true
+		sfx.play("bounce", -6.0)
 	actors.follow_through(t)
 	var samples: Array = flight["samples"]
 	if res.is_empty():
@@ -440,14 +480,14 @@ func _tick_field(delta: float) -> void:
 			throw_started = true
 			actors.fielder_throw(fi)
 		if field_t < run.throw_release:
-			_place_ball((fr.wrist["r"] as Node3D).global_position)
+			_place_ball_vis((fr.wrist["r"] as Node3D).global_position)
 			throw_from = (w["ball"] as Node3D).global_position
 		elif field_t < run.t_arrive:
-			var end := _end_point(run.throw_end)
+			var end := _vis(_end_point(run.throw_end))
 			var u := (field_t - run.throw_release) / maxf(run.t_arrive - run.throw_release, 0.01)
 			var p := throw_from.lerp(end, u)
 			p.y += 4.0 * throw_from.distance_to(end) * 0.04 * u * (1.0 - u)
-			_place_ball(p)
+			_place_ball_vis(p)
 		else:
 			_place_ball(_end_point(run.throw_end))
 			if not stumps_broken and field_t >= run.t_break and (run.direct_hit or not run.run_out.is_empty()):
@@ -471,8 +511,8 @@ func _place_runners() -> void:
 	actors.set_running(true)
 	var a: Rig = actors.batter
 	var b: Rig = actors.non_striker
-	var pa := Vector3(0.75, 0.0, float(run.pos["a"]))
-	var pb := Vector3(-0.75, 0.0, float(run.pos["b"]))
+	var pa := _vis(Vector3(0.75, 0.0, float(run.pos["a"])))
+	var pb := _vis(Vector3(-0.75, 0.0, float(run.pos["b"])))
 	var dir := Vector3(0, 0, 1.0 if run.heading > 0 else -1.0)
 	a.position = pa
 	b.position = pb
@@ -545,6 +585,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		KEY_H:
 			hud.toggle_help()
+			return
+		KEY_V:
+			cam_mode = (cam_mode + 1) % CAM_NAMES.size()
+			hud.show_message("", Hud.WHITE, "Camera: %s   (V to change)" % CAM_NAMES[cam_mode], 1.5)
 			return
 		KEY_ENTER, KEY_KP_ENTER:
 			if phase == Phase.BREAK:
@@ -639,6 +683,7 @@ func _user_shot(type: String) -> void:
 		dir.y += 1.0
 	if Input.is_key_pressed(KEY_DOWN):
 		dir.y -= 1.0
+	dir.x *= mir     # arrows follow the screen: for a left-hander the off side is on the right
 	var foot := BallResolver.auto_foot(d, flight["landing"])
 	if Input.is_key_pressed(KEY_SHIFT):
 		foot = "back"
@@ -687,6 +732,7 @@ func _begin_field() -> void:
 		actors.fielder_chase(0, Vector3(0.0, 0.0, -0.8), 1.8, "back_up")
 	if fi != field.size() - 1:
 		actors.fielder_chase(field.size() - 1, Vector3(0.6, 0.0, 20.6), 1.6, "back_up")
+	sfx.bat(float(ev["quality"]), res["kind"] == "edge")
 	var title := String(ev["name"])
 	if res["kind"] == "edge":
 		title = {"outside": "Outside edge!", "inside": "Inside edge", "top": "Top edge!"}.get(String(ev["edge"]), "Edge")
@@ -783,6 +829,7 @@ func _end_delivery() -> void:
 
 
 func _break_wicket(key: String) -> void:
+	sfx.play("stumps")
 	var s: Node3D = w[key]
 	s.rotation.x = -0.3 if key == "stumps_striker" else 0.3
 	for i in 2:
@@ -799,6 +846,7 @@ func _lbw_appeal() -> void:
 	if protected:
 		on_field_out = false
 	hud.show_message("HOWZAT!", Hud.AMBER, "Umpire: %s" % ("OUT" if on_field_out else "not out"), 3.0)
+	sfx.play("ooh", -2.0)
 	if on_field_out:
 		actors.umpire_signal("out", 3.0)
 	reviewing_side = "batting" if on_field_out else "fielding"
@@ -850,7 +898,18 @@ func _finish_lbw() -> void:
 
 func _complete_ball(b: Dictionary, head: String, col: Color, sub: String) -> void:
 	var batter_name: String = st.striker_card()["name"]
+	var before_runs: int = st.striker_card()["runs"]
+	var ckind := _commentary_kind(b, head)
 	var note := st.record(b)
+	_crowd_reacts(b, head, note)
+	var ctx := {"b": batter_name, "w": st.bowler if st.bowler != "" else st.last_over_bowler, "r": b.get("runs", 0),
+		"s": String(res.get("eval", {}).get("name", "shot")).to_lower(),
+		"f": (String(field[int(hit["fielder"])][0]).to_lower() if not hit.is_empty() and int(hit["fielder"]) >= 0 else "the fielder")}
+	var said := Commentary.line(ckind if note == "" else "not_out", ctx, rng)
+	if hit.get("dropped", false) and ckind != "caught":
+		said = Commentary.line("dropped", ctx, rng) + "  " + said
+	var more := Commentary.extra(st, before_runs, batter_name)
+	hud.set_commentary(said + ("   " + more if more != "" else ""))
 	if note != "":
 		head = "NOT OUT"
 		sub = note
@@ -867,6 +926,52 @@ func _complete_ball(b: Dictionary, head: String, col: Color, sub: String) -> voi
 	phase_t = 0.0
 
 
+func _commentary_kind(b: Dictionary, head: String) -> String:
+	match String(b.get("wicket", "")):
+		"Caught":
+			return "caught_behind" if int(hit.get("fielder", -1)) == 0 else "caught"
+		"Bowled":
+			return "played_on" if res.get("played_on", false) else "bowled"
+		"LBW":
+			return "lbw"
+		"Run out":
+			return "run_out"
+		"Stumped":
+			return "stumped"
+	if int(b.get("boundary", 0)) == 6:
+		return "six"
+	if int(b.get("boundary", 0)) == 4:
+		return "four"
+	if b.get("wide", false):
+		return "wide"
+	var r: int = b.get("runs", 0)
+	if r == 1:
+		return "single"
+	if r >= 2:
+		return "twos"
+	if head == "Beaten!":
+		return "beaten"
+	if head == "Left alone":
+		return "leave"
+	if head == "NOT OUT":
+		return "not_out"
+	return "dot"
+
+
+func _crowd_reacts(b: Dictionary, head: String, note: String) -> void:
+	if String(b.get("wicket", "")) != "" and note == "":
+		sfx.play("roar", 0.0)
+		sfx.play("applause", -6.0)
+	elif int(b.get("boundary", 0)) == 6:
+		sfx.play("roar", 0.0)
+		sfx.play("applause", -4.0)
+	elif int(b.get("boundary", 0)) == 4:
+		sfx.play("roar", -5.0)
+		sfx.play("applause", -6.0)
+	elif head == "Beaten!" or head.begins_with("DROPPED"):
+		sfx.play("ooh", -3.0)
+
+
 func _after_result() -> void:
 	if not st.is_over():
 		_to_ready()
@@ -875,17 +980,35 @@ func _after_result() -> void:
 		phase = Phase.BREAK
 		phase_t = 0.0
 		hud.set_in_play(false)
-		var first: MatchState = game.innings[0]
-		hud.show_card(_card_text(0) + "\n\n   %s need %d to win from %d overs.   ENTER to start the chase." % [
-			game.current().batting.name, game.current().target, game.format.overs])
-		hud.show_message("Innings break", Hud.AMBER, "%s %s (%s ov)" % [first.batting.name, first.score_text(), first.overs_text()], 600.0)
+		var prev: MatchState = game.innings[game.innings.size() - 2]
+		var nxt: MatchState = game.current()
+		var page := game.innings.size() - 2
+		if nxt.super_over and nxt.target < 0:
+			hud.show_card(_card_text(page) + "
+
+   SCORES LEVEL: a Super Over decides it. %s bat first (6 balls, 2 wickets).   ENTER" % nxt.batting.name)
+			hud.show_message("MATCH TIED!", Hud.AMBER, "Super Over%s" % ("" if game.super_overs == 1 else " number %d" % game.super_overs), 600.0)
+		elif nxt.super_over:
+			hud.show_card(_card_text(page) + "
+
+   %s need %d from their Super Over.   ENTER" % [nxt.batting.name, nxt.target])
+			hud.show_message("Super Over", Hud.AMBER, "%s %s" % [prev.batting.name, prev.score_text()], 600.0)
+		else:
+			hud.show_card(_card_text(page) + "
+
+   %s need %d to win from %d overs.   ENTER to start the chase." % [
+				nxt.batting.name, nxt.target, game.format.overs])
+			hud.show_message("Innings break", Hud.AMBER, "%s %s (%s ov)" % [prev.batting.name, prev.score_text(), prev.overs_text()], 600.0)
 	else:
 		phase = Phase.MATCH_OVER
 		phase_t = 0.0
 		hud.set_in_play(false)
 		if autoplay:
 			print("RESULT: ", game.result_text)
-		hud.show_card(_card_text(1) + "\n\n   K = first innings card      ENTER = main menu")
+		card_page = game.innings.size() - 1
+		hud.show_card(_card_text(card_page) + "
+
+   K = other innings      ENTER = main menu")
 		hud.show_message(game.result_text, Hud.AMBER, "", 600.0)
 
 
@@ -909,7 +1032,7 @@ func _toggle_card() -> void:
 func _card_text(i: int) -> String:
 	var s: MatchState = game.innings[i]
 	var lines: Array[String] = []
-	lines.append("INNINGS %d   %s   %s (%s ov)%s" % [i + 1, s.batting.name.to_upper(), s.score_text(), s.overs_text(),
+	lines.append("%s   %s   %s (%s ov)%s" % ["SUPER OVER" if s.super_over else "INNINGS %d" % (i + 1), s.batting.name.to_upper(), s.score_text(), s.overs_text(),
 		"   target %d" % s.target if s.target > 0 else ""])
 	lines.append("")
 	lines.append("%-18s %-26s %4s %4s %3s %3s %6s" % ["BATTER", "", "R", "B", "4s", "6s", "SR"])
@@ -933,10 +1056,19 @@ func _update_big_screen() -> void:
 
 # ================================================================== visuals
 
+## Places the ball at a point in game-logic space (mirrored on screen for a left-hander).
 func _place_ball(p: Vector3) -> void:
+	_place_ball_vis(_vis(p))
+
+
+func _place_ball_vis(p: Vector3) -> void:
 	var ball: Node3D = w["ball"]
 	ball.visible = true
 	ball.global_position = p
+
+
+func _vis(p: Vector3) -> Vector3:
+	return Vector3(p.x * mir, p.y, p.z)
 
 
 func _clear_tracking() -> void:
@@ -956,7 +1088,7 @@ func _draw_tracking() -> void:
 	var proj_m := WorldBuilder.mat(Color(0.2, 0.75, 1.0, 0.6))
 	var tt := 0.0
 	while tt <= t_end:
-		WorldBuilder.sphere(Dims.BALL_RADIUS, real_m if tt <= t_imp else proj_m, BallSim.pos_at_t(samples, tt), root)
+		WorldBuilder.sphere(Dims.BALL_RADIUS, real_m if tt <= t_imp else proj_m, _vis(BallSim.pos_at_t(samples, tt)), root)
 		tt += 0.01
 	WorldBuilder.box(Vector3(Dims.WICKET_HALF_WIDTH * 2.0, 0.003, Dims.PITCH_LENGTH), WorldBuilder.mat(Color(0.3, 0.9, 0.4, 0.22)),
 		Vector3(0.0, 0.021, Dims.PITCH_CENTRE.z), root)
@@ -964,9 +1096,9 @@ func _draw_tracking() -> void:
 	var track: Dictionary = res["track"]
 	if track["landing"] != null:
 		var lp: Vector3 = track["landing"]
-		WorldBuilder.cylinder(0.09, 0.004, WorldBuilder.mat(Color(1.0, 1.0, 1.0, 0.85)), Vector3(lp.x, 0.024, lp.z), root)
+		WorldBuilder.cylinder(0.09, 0.004, WorldBuilder.mat(Color(1.0, 1.0, 1.0, 0.85)), _vis(Vector3(lp.x, 0.024, lp.z)), root)
 	var ip: Vector3 = track["impact"]
-	WorldBuilder.sphere(0.06, WorldBuilder.mat(Color(1.0, 0.85, 0.2, 0.8)), ip, root)
+	WorldBuilder.sphere(0.06, WorldBuilder.mat(Color(1.0, 0.85, 0.2, 0.8)), _vis(ip), root)
 	var wc: String = a["wicket"]
 	var wcol := Color(0.3, 0.95, 0.4, 0.35) if wc == LbwEngine.HITTING else (Color(1.0, 0.7, 0.2, 0.35) if wc == LbwEngine.UMPIRES_CALL else Color(0.95, 0.3, 0.3, 0.35))
 	WorldBuilder.box(Vector3(Dims.WICKET_HALF_WIDTH * 2.0, Dims.WICKET_TOP, 0.04), WorldBuilder.mat(wcol), Vector3(0.0, Dims.WICKET_TOP / 2.0, 0.0), root)
@@ -1006,10 +1138,25 @@ func _update_camera(delta: float) -> void:
 		want_look = bp
 		fov = 46.0
 	elif phase == Phase.REPLAY:
-		want_pos = Vector3(0.7, 2.1, 14.0)
+		want_pos = _vis(Vector3(0.7, 2.1, 14.0))
 		want_look = Vector3(0.0, 0.4, 1.2)
 		fov = 30.0
+	elif cam_mode == 1:
+		# Batter's eye: at the striker's eye line, just in front of him, looking down the pitch at the bowler.
+		want_pos = _vis(Vector3(-0.32, 1.62, 1.3))
+		want_look = _vis(Vector3(-0.15, 1.25, 20.0))
+		fov = 40.0
+	elif cam_mode == 2:
+		want_pos = Vector3(0.0, 0.32, -0.25)
+		want_look = Vector3(0.0, 0.75, 20.0)
+		fov = 48.0
+	elif cam_mode == 3:
+		want_pos = _vis(Vector3(-34.0, 3.5, 8.0))
+		want_look = Vector3(0.0, 0.8, 9.0)
+		fov = 34.0
 	var k := 1.0 - exp(-4.5 * delta)
+	if cam_mode != 0 and phase in [Phase.READY, Phase.RUNUP, Phase.FLIGHT]:
+		k = 1.0 - exp(-12.0 * delta)
 	cam_pos = cam_pos.lerp(want_pos, k)
 	cam_look = cam_look.lerp(want_look, k)
 	cam.fov = lerpf(cam.fov, fov, k)
