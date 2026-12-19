@@ -17,7 +17,6 @@ See `HANDOFF.md` for the current state and the next task.
 ## Permanent rules
 
 1. **Assets: only CC0 or clearly licensed for this use.** Record every third-party file in `assets/LICENSES.md` (source URL plus licence). Ask the owner before downloading anything.
-2. **Never use anything from the owner's Cricket 07 folder** (`D:\Games\EA.Cricket.07...`). It is EA's copyrighted game, not source code. Don't copy any commercial game's names, art, audio, menus or look either.
 3. **Teams and players are fictional.** No real cricketers, teams, leagues or sponsors.
 4. **Rules come from the ICC Men's Playing Conditions (October 2026: Test, ODI, T20I).** When code implements a rule, cite the clause in a comment, e.g. `# clause 41.6`, `# Appendix D 3.4.6`.
 5. **Game logic is scene-free and tested.**
