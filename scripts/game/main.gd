@@ -122,6 +122,7 @@ func _ready() -> void:
 func _to_menu() -> void:
 	phase = Phase.MENU
 	phase_t = 0.0
+	_show_length_bands(false)
 	sfx.crowd_level(-22.0)
 	hud.set_in_play(false)
 	hud.hide_card()
@@ -399,6 +400,7 @@ func _tick_ready(delta: float) -> void:
 		aim.z = clampf(aim.z - mv.y * 4.0 * delta, 0.4, 12.0)
 		marker.visible = true
 		marker.position = _vis(Vector3(aim.x, 0.03, aim.z))
+		_show_length_bands(true)
 		var hint := "SPACE to run in"
 		if st.this_over.is_empty() and st.legal_balls % 6 == 0:
 			hint += "     B to change bowler"
@@ -413,13 +415,63 @@ func _begin_runup() -> void:
 	phase = Phase.RUNUP
 	phase_t = 0.0
 	hud.set_prompt("")
+	_show_length_bands(false)
+
+
+var _bands: Node3D
+var _bands_key := ""
+
+
+## While you aim a delivery, the pitch is painted with the length zones of Delivery.length_name, each labelled.
+func _show_length_bands(on: bool) -> void:
+	if _bands == null:
+		_bands = Node3D.new()
+		add_child(_bands)
+	_bands.visible = on
+	if not on:
+		return
+	var s := _style()
+	var key := "%s%d" % [s, int(mir)]
+	if key == _bands_key:
+		return
+	_bands_key = key
+	for c in _bands.get_children():
+		c.queue_free()
+	var edges: Array = [0.0, 1.6, 4.0, 7.0, 10.0, 13.0] if s == "pace" else [0.0, 1.6, 3.2, 5.5, 9.0]
+	var cols := [Color(0.95, 0.3, 0.3), Color(0.95, 0.7, 0.2), Color(0.3, 0.9, 0.4), Color(0.3, 0.6, 1.0), Color(0.7, 0.4, 1.0)]
+	for i in edges.size() - 1:
+		var z0: float = edges[i]
+		var z1: float = edges[i + 1]
+		var mid := (z0 + z1) * 0.5
+		var quad := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(2.2, z1 - z0 - 0.06)
+		quad.mesh = pm
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(cols[i], 0.3)
+		quad.material_override = m
+		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		quad.position = Vector3(0.0, 0.03, mid)   # the pitch top is at 0.015
+		_bands.add_child(quad)
+		var lab := Label3D.new()
+		lab.text = Delivery.length_name(s, mid)
+		lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lab.font_size = 40
+		lab.pixel_size = 0.012
+		lab.outline_size = 10
+		lab.modulate = Color(cols[i]).lightened(0.35)
+		lab.no_depth_test = true
+		lab.position = _vis(Vector3(-3.1, 0.25, mid))
+		_bands.add_child(lab)
 
 
 func _tick_runup() -> void:
 	var f := clampf(phase_t / RUNUP_TIME, 0.0, 1.0)
 	actors.runup(f, _style())
 	if mode == Mode.BOWL and meter_locked < 0.0:
-		meter_value = f * 1.15
+		meter_value = f * Hud.METER_MAX
 	if phase_t >= RUNUP_TIME:
 		_release()
 
@@ -433,9 +485,16 @@ func _release() -> void:
 	if mode == Mode.BOWL:
 		kind = _kinds(s)[kind_idx]
 		var v := meter_locked if meter_locked >= 0.0 else 0.6
-		var err := maxf(0.0, absf(v - 0.85) - 0.07)
+		var err := maxf(0.0, absf(v - Hud.METER_IDEAL) - Hud.METER_GOOD)
 		target = aim + Vector3(rng.randfn(0.0, 0.04 + err * 0.6), 0.0, rng.randfn(0.0, 0.12 + err * 2.0))
-		front_foot_nb = v > 1.0
+		front_foot_nb = v > Hud.METER_NO_BALL   # clause 21.5: front foot over the popping crease
+		if not front_foot_nb:
+			var verdict := "Perfect release: right on target"
+			if meter_locked < 0.0:
+				verdict = "You didn't time the release: it could go anywhere"
+			elif err > 0.0:
+				verdict = ("Released early" if v < Hud.METER_IDEAL else "Released late") + ": it may stray from the target"
+			hud.show_message("", Hud.GREEN if err == 0.0 and meter_locked >= 0.0 else Hud.AMBER, verdict, 1.4)
 	else:
 		var plan := AiBowler.choose(s, not st.fast_short_would_be_no_ball(), rng)
 		if force_lbw:
@@ -465,7 +524,8 @@ func _release() -> void:
 	(w["marker"] as Node3D).visible = false
 	var land_v = flight["landing"]
 	var land: Vector3 = d.target if land_v == null else land_v
-	if mode == Mode.BAT and int(menu["Difficulty"]) < 2 and land_v != null:
+	# Batting (Easy, Normal): where it will pitch. Bowling: where your ball actually pitched, next to your target.
+	if ((mode == Mode.BAT and int(menu["Difficulty"]) < 2) or mode == Mode.BOWL) and land_v != null:
 		var ring: Node3D = w["pitch_ring"]
 		ring.position = _vis(Vector3(land.x, 0.025, land.z))
 		ring.visible = true
@@ -713,6 +773,8 @@ func _bat_key(code: int) -> void:
 func _bowl_key(code: int) -> void:
 	if code >= KEY_1 and code <= KEY_6:
 		kind_idx = code - KEY_1
+	elif (code == KEY_Q or code == KEY_E) and phase == Phase.READY:
+		kind_idx = (kind_idx + (1 if code == KEY_E else -1) + _kinds(_style()).size()) % _kinds(_style()).size()
 	elif code == KEY_B and phase == Phase.READY and st.this_over.is_empty() and st.legal_balls % 6 == 0:
 		# Next eligible bowler.
 		var options: Array = []

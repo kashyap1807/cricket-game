@@ -47,17 +47,21 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
 | **Q** | Stop, or send your partner back (if he's less than halfway) |
 | R | Review an LBW |
 
-**Bowling**
+**Bowling.** Move the yellow target, pick a delivery, then press Space to run in and Space again with the needle in the green.
+
+- While you aim, coloured bands on the pitch mark the lengths (yorker, full, good length, short, bouncer). The panel names your target's length and line.
+- The meter: green = accurate, amber = it may stray, red = front-foot no ball. A line after each ball tells you how you released it.
+- The blue ring shows where your ball actually pitched.
 
 | Key | Action |
 |---|---|
 | Arrows | Move the target on the pitch (Up = fuller) |
-| 1–6 | Variation. Pace: seam, inswing, outswing, off/leg cutter, slower ball. Spin: off-break, leg-break, googly, top-spinner, arm ball, slider |
+| Q / E or 1–6 | Change delivery. Pace: seam, inswing, outswing, off/leg cutter, slower ball. Spin: off-break, leg-break, googly, top-spinner, arm ball, slider |
 | B | Change bowler (on the first ball of an over) |
-| Space, then Space | Run in, then release when the meter is about ¾ full. Overfill it = front-foot no ball |
+| Space, then Space | Run in, then release with the needle in the green. In the red = front-foot no ball |
 | R | Review an LBW not-out |
 
-**Any time:** V = camera (Broadcast, Batter's eye, Stump cam, Side-on), K = scorecard, H = help, Esc = menu, Space = next ball.
+**Any time:** V = camera (Standard, Batter's eye, Stump cam, Side-on), K = scorecard, H = help, Esc = menu, Space = next ball.
 
 ## What's in it
 

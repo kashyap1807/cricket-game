@@ -61,6 +61,17 @@ The game didn't look like cricket: the old camera sat 52 m back with a 13° lens
 - **Timing bar** (`Hud.TimingBar`, `hud.show_timing(e)`): after each of your shots, a bar shows how early or late you were, using the same zones as `ShotSystem.timing_label`.
 - **Not done yet:** playtesting by a person; only scripted key presses and rendered frames were checked. Up on the arrows means straight back past the bowler, which on this camera points down the screen. If that feels backwards, flip `dir.y` in `_aim_input`.
 
+## Also done: simpler bowling
+
+- **Length bands** (`main._show_length_bands`): while you aim in `READY`, the pitch is painted with the length zones of `Delivery.length_name` for the bowler's style, each labelled. They're rebuilt when the style or the left-hand mirror changes.
+- **Panel** (`hud.set_bowling`, same signature): six delivery chips with the selected one highlighted, the target's length and line, and the last ball.
+- **Delivery choice:** Q / E step through the deliveries (`main._bowl_key`), and 1–6 still work.
+- **Release meter** (`Hud.BowlMeter`):
+  - the zones are drawn from the `Hud.METER_*` constants, and `main._release` scores the release with the same constants
+  - green ±0.07 around 0.85 means no extra error; past 1.0 is a front-foot no ball (clause 21.5)
+  - after each ball a line says "perfect", "early", "late" or "not timed"
+- **Landing ring:** the blue `pitch_ring` shows where your delivery actually pitched.
+
 ## Checked and not checked on the replay work
 
 - **Seen in rendered frames:** a boundary replay (stroke from square leg, cut to the rope camera) and a caught-behind replay (keeper and slip celebrating at the end).

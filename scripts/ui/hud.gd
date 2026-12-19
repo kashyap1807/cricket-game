@@ -28,7 +28,42 @@ var score_panel: PanelContainer
 var over_panel: PanelContainer
 var bowl_panel: PanelContainer
 var bowl_text: Label
-var meter: ProgressBar
+var meter: BowlMeter
+var kind_chips: Array[PanelContainer] = []
+var target_label: Label
+
+# The bowling run-up meter, in meter units (it fills 0 -> METER_MAX over the run-up). main.gd judges the release
+# with the same numbers, so what you see is what is scored.
+const METER_MAX := 1.15
+const METER_IDEAL := 0.85     # dead centre of the green zone
+const METER_GOOD := 0.07      # +- this is the green zone: no extra error
+const METER_OK := 0.2         # +- this is amber: some error
+const METER_NO_BALL := 1.0    # past this the front foot is over the line
+
+
+## The bowling meter: grey, amber, green, amber, then red for a no ball, with a needle that sweeps across.
+class BowlMeter extends Control:
+	var value := 0.0
+	var font: Font
+
+	func _x(v: float) -> float:
+		return clampf(v / Hud.METER_MAX, 0.0, 1.0) * size.x
+
+	func _draw() -> void:
+		var y := 14.0
+		var h := size.y - y - 2.0
+		draw_rect(Rect2(0, y, size.x, h), Color(0.25, 0.27, 0.32))
+		var ok0 := _x(Hud.METER_IDEAL - Hud.METER_OK)
+		draw_rect(Rect2(ok0, y, _x(Hud.METER_NO_BALL) - ok0, h), Color(0.95, 0.62, 0.15))
+		var g0 := _x(Hud.METER_IDEAL - Hud.METER_GOOD)
+		draw_rect(Rect2(g0, y, _x(Hud.METER_IDEAL + Hud.METER_GOOD) - g0, h), Color(0.25, 0.85, 0.35))
+		draw_rect(Rect2(_x(Hud.METER_NO_BALL), y, size.x - _x(Hud.METER_NO_BALL), h), Color(0.85, 0.2, 0.18))
+		draw_rect(Rect2(0, y, size.x, h), Color(0, 0, 0, 0.8), false, 2.0)
+		var x := _x(value)
+		draw_line(Vector2(x, y - 4), Vector2(x, y + h + 2), Color.WHITE, 4.0)
+		if font != null:
+			draw_string(font, Vector2(_x(Hud.METER_NO_BALL) + 3, y - 2), "NO BALL", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.6, 0.55))
+			draw_string(font, Vector2(g0, y - 2), "RELEASE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 1.0, 0.65))
 var drs_panel: PanelContainer
 var drs_rows: Array[Label] = []
 var drs_title: Label
@@ -133,15 +168,27 @@ func _ready() -> void:
 	bowl_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bowl_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 6)
 	bowl_panel.add_child(bv)
 	bowl_text = _label(bv, 16, WHITE)
-	meter = ProgressBar.new()
-	meter.custom_minimum_size = Vector2(320, 22)
-	meter.max_value = 1.15
-	meter.show_percentage = false
+	var chips_box := GridContainer.new()
+	chips_box.columns = 3
+	chips_box.add_theme_constant_override("h_separation", 6)
+	chips_box.add_theme_constant_override("v_separation", 6)
+	bv.add_child(chips_box)
+	for i in 6:
+		var chip := _panel(chips_box, Vector2(118, 0), Color(0.12, 0.16, 0.26), 4)
+		var cl := _label(chip, 14, WHITE)
+		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		kind_chips.append(chip)
+	target_label = _label(bv, 15, Color(0.6, 0.95, 1.0))
+	meter = BowlMeter.new()
+	meter.custom_minimum_size = Vector2(372, 40)
+	meter.font = ThemeDB.fallback_font
+	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bv.add_child(meter)
 	var legend := _label(bv, 13, Color(0.8, 0.8, 0.8))
-	legend.text = "SPACE again when the bar is about 3/4 full = accurate.\nPast ~87% = overstepped: front-foot no ball."
+	legend.text = "SPACE run in, SPACE again with the needle in the green.\nArrows move the target   Q / E or 1-6 change delivery"
 
 	drs_panel = _panel(root, Vector2(400, 0))
 	_anchor(drs_panel, Control.PRESET_CENTER_RIGHT, -20, -150, -20, -150)
@@ -305,19 +352,25 @@ func set_bowling(visible_: bool, bowler_name: String, style: String, kinds: Arra
 	bowl_panel.visible = visible_
 	if not visible_:
 		return
-	var lines: Array[String] = ["YOU ARE BOWLING:  %s (%s)" % [bowler_name, "fast" if style == "pace" else "spin"]]
-	for i in kinds.size():
-		lines.append("%s %d  %s" % [">" if i == idx else " ", i + 1, kinds[i]])
-	lines.append("Target: %s, %s" % [Delivery.length_name(style, target.z), Delivery.line_name(target.x)])
-	if last_speed != "":
-		lines.append("Last ball: " + last_speed)
-	bowl_text.text = "\n".join(lines)
-	meter.value = meter_value
+	bowl_text.text = "BOWLING  %s (%s)" % [bowler_name, "fast" if style == "pace" else "spin"]
+	for i in kind_chips.size():
+		var chip := kind_chips[i]
+		chip.visible = i < kinds.size()
+		if i >= kinds.size():
+			continue
+		(chip.get_child(0) as Label).text = "%d  %s" % [i + 1, kinds[i]]
+		(chip.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = Color(0.95, 0.7, 0.15) if i == idx else Color(0.12, 0.16, 0.26)
+		(chip.get_child(0) as Label).label_settings.font_color = Color(0.05, 0.05, 0.08) if i == idx else WHITE
+	target_label.text = "Target:  %s,  %s\nLast ball:  %s" % [Delivery.length_name(style, target.z).to_lower(),
+		Delivery.line_name(target.x).to_lower(), last_speed if last_speed != "" else "-"]
+	if not is_equal_approx(meter.value, meter_value):
+		meter.value = meter_value
+		meter.queue_redraw()
 
 
 func set_help(mode_name: String) -> void:
 	if mode_name == "BOWL":
-		help.text = "BOWLING\nArrows  move the target on the pitch (Up = fuller)   V  camera\n1-6  choose the variation   B  change bowler (first ball of an over)\nSPACE  run in, SPACE again to release\nR  review an LBW not-out (DRS)\nK  scorecard   H  hide help   ESC  menu"
+		help.text = "BOWLING\nArrows  move the yellow target (Up = fuller)   coloured bands = lengths\nQ / E or 1-6  change delivery   B  change bowler (first ball of an over)\nSPACE  run in, SPACE again with the needle in the green\nR  review an LBW not-out (DRS)   V  camera\nK  scorecard   H  hide help   ESC  menu"
 	elif mode_name == "AUTO":
 		help.text = "WATCHING (computer v computer)\nK  scorecard   H  hide help   ESC  menu"
 	else:
