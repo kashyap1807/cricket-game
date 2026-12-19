@@ -9,7 +9,12 @@ const WHITE := Color(1, 1, 1)
 
 var score_title: Label
 var score_big: Label
-var score_info: Label
+var score_info: Label             # bowler's figures (score bar)
+var striker_label: Label
+var non_striker_label: Label
+var tags_label: Label
+var team_chip: PanelContainer
+const BAR_H := 68
 var chase: Label
 var over_label: Label
 var message: Label
@@ -45,25 +50,48 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
-	score_panel = _panel(root, Vector2(420, 0))
-	_anchor(score_panel, Control.PRESET_TOP_LEFT, 16, 16, 16, 16)
-	var v := VBoxContainer.new()
-	score_panel.add_child(v)
-	score_title = _label(v, 16, Color(0.8, 0.85, 1.0))
-	score_big = _label(v, 38, WHITE)
-	chase = _label(v, 19, AMBER)
-	score_info = _label(v, 16, WHITE)
+	# Broadcast-style score bar along the bottom edge: the field stays clear.
+	score_panel = _panel(root, Vector2.ZERO, Color(0.02, 0.04, 0.1, 0.9), 0)
+	_anchor(score_panel, Control.PRESET_BOTTOM_WIDE, 0, -BAR_H, 0, 0)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 22)
+	score_panel.add_child(bar)
+	team_chip = _panel(bar, Vector2(190, 0), Color(0.2, 0.3, 0.7), 4)
+	score_big = _label(team_chip, 28, WHITE)
+	score_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var bats := VBoxContainer.new()
+	bats.add_theme_constant_override("separation", -2)
+	bar.add_child(bats)
+	striker_label = _label(bats, 18, WHITE)
+	non_striker_label = _label(bats, 15, Color(0.78, 0.8, 0.86))
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(gap)
+	var bowl := VBoxContainer.new()
+	bowl.add_theme_constant_override("separation", -2)
+	bar.add_child(bowl)
+	score_info = _label(bowl, 18, WHITE)
+	over_label = _label(bowl, 15, Color(0.78, 0.8, 0.86))
+	over_label.label_settings.font = mono
+	chase = _label(bar, 18, AMBER)
+	chase.custom_minimum_size = Vector2(260, 0)
+	chase.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
-	over_panel = _panel(root, Vector2(330, 0))
-	_anchor(over_panel, Control.PRESET_TOP_RIGHT, -346, 16, -16, 16)
-	over_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	over_label = _label(over_panel, 19, WHITE)
+	# Small match line, top left.
+	over_panel = _panel(root, Vector2.ZERO, Color(0.02, 0.04, 0.1, 0.6), 6)
+	_anchor(over_panel, Control.PRESET_TOP_LEFT, 14, 12, 14, 12)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 0)
+	over_panel.add_child(tv)
+	score_title = _label(tv, 14, Color(0.85, 0.88, 1.0))
+	tags_label = _label(tv, 13, AMBER)
 
-	message = _label(root, 46, WHITE)
-	_anchor(message, Control.PRESET_CENTER_TOP, -600, 110, 600, 170)
+	message = _label(root, 44, WHITE)
+	_anchor(message, Control.PRESET_CENTER_BOTTOM, -600, -BAR_H - 170, 600, -BAR_H - 112)
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_message = _label(root, 24, Color(1.0, 0.95, 0.75))
-	_anchor(sub_message, Control.PRESET_CENTER_TOP, -600, 172, 600, 206)
+	sub_message = _label(root, 22, Color(1.0, 0.95, 0.75))
+	_anchor(sub_message, Control.PRESET_CENTER_BOTTOM, -600, -BAR_H - 112, 600, -BAR_H - 82)
 	sub_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	replay_tag = _panel(root, Vector2(0, 0), Color(0.75, 0.08, 0.08, 0.92))
@@ -83,17 +111,18 @@ func _ready() -> void:
 	_anchor(prompt, Control.PRESET_CENTER, -600, 70, 600, 110)
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	commentary = _label(root, 20, Color(0.92, 0.92, 0.92))
-	_anchor(commentary, Control.PRESET_CENTER_BOTTOM, -600, -46, 600, -16)
+	commentary = _label(root, 18, Color(0.95, 0.95, 0.95))
+	_anchor(commentary, Control.PRESET_CENTER_BOTTOM, -640, -BAR_H - 34, 640, -BAR_H - 6)
 	commentary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	commentary.label_settings.outline_size = 5
 
-	help_panel = _panel(root, Vector2.ZERO)
-	_anchor(help_panel, Control.PRESET_BOTTOM_LEFT, 16, -60, 16, -60)
-	help_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	help = _label(help_panel, 14, Color(0.9, 0.92, 1.0))
+	help_panel = _panel(root, Vector2.ZERO, Color(0.02, 0.04, 0.1, 0.6), 6)
+	_anchor(help_panel, Control.PRESET_TOP_RIGHT, -14, 12, -14, 12)
+	help_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	help = _label(help_panel, 13, Color(0.9, 0.92, 1.0))
 
 	bowl_panel = _panel(root, Vector2(360, 0))
-	_anchor(bowl_panel, Control.PRESET_BOTTOM_RIGHT, -16, -60, -16, -60)
+	_anchor(bowl_panel, Control.PRESET_BOTTOM_RIGHT, -16, -BAR_H - 44, -16, -BAR_H - 44)
 	bowl_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bowl_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var bv := VBoxContainer.new()
@@ -143,15 +172,15 @@ func _anchor(c: Control, preset: int, left: float, top: float, right: float, bot
 	c.offset_bottom = bottom
 
 
-func _panel(parent: Control, min_size: Vector2, bg: Color = Color(0.03, 0.06, 0.14, 0.78)) -> PanelContainer:
+func _panel(parent: Control, min_size: Vector2, bg: Color = Color(0.03, 0.06, 0.14, 0.78), radius: int = 8) -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.set_corner_radius_all(8)
+	sb.set_corner_radius_all(radius)
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
-	sb.content_margin_top = 10
-	sb.content_margin_bottom = 10
+	sb.content_margin_top = 6 if radius < 8 else 10
+	sb.content_margin_bottom = 6 if radius < 8 else 10
 	p.add_theme_stylebox_override("panel", sb)
 	p.custom_minimum_size = min_size
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -203,23 +232,26 @@ func set_in_play(visible_: bool) -> void:
 
 func set_score(st: MatchState, mode_name: String, innings_no: int) -> void:
 	var stage := "SUPER OVER" if st.super_over else "innings %d" % innings_no
-	score_title.text = "%s v %s  -  %s, %s   [%s]" % [st.batting.short, st.bowling.short, st.format.name, stage, mode_name]
-	score_big.text = "%s %s  (%s ov)" % [st.batting.short, st.score_text(), st.overs_text()]
+	score_title.text = "%s v %s   %s, %s   [%s]" % [st.batting.short, st.bowling.short, st.format.name, stage, mode_name]
+	score_big.text = "%s  %s  (%s)" % [st.batting.short, st.score_text(), st.overs_text()]
+	(team_chip.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = st.batting.color.darkened(0.15)
 	if st.target > 0:
-		chase.text = "Need %d off %d balls   (RRR %.2f)" % [maxi(0, st.runs_needed()), st.balls_left(), st.required_rate()]
+		chase.text = "Need %d off %d\nRRR %.2f" % [maxi(0, st.runs_needed()), st.balls_left(), st.required_rate()]
 	else:
-		chase.text = "Run rate %.2f" % st.run_rate()
+		chase.text = "Run rate %.2f\nExtras %d" % [st.run_rate(), st.extras]
 	var tags: Array[String] = []
 	if st.is_powerplay():
 		tags.append("POWERPLAY")
 	if st.free_hit_now:
 		tags.append("FREE HIT")
-	tags.append("Reviews %d | %d" % [st.reviews["batting"], st.reviews["fielding"]])
-	score_info.text = "%s\n%s\n%s\nExtras %d    %s" % [st.batter_line(st.striker), st.batter_line(st.non_striker),
-		st.bowler_line(), st.extras, "   ".join(tags)]
-	var chips := "  ".join(st.this_over) if not st.this_over.is_empty() else "-"
-	var last := "  ".join(st.last_over) if not st.last_over.is_empty() else "-"
-	over_label.text = "This over:  %s\nLast over:  %s\nField: max %d outside the circle" % [chips, last, st.max_outside()]
+	tags.append("max %d outside the circle" % st.max_outside())
+	tags.append("reviews %d | %d" % [st.reviews["batting"], st.reviews["fielding"]])
+	tags_label.text = "   ".join(tags)
+	striker_label.text = st.batter_line(st.striker)
+	non_striker_label.text = st.batter_line(st.non_striker)
+	score_info.text = st.bowler_line()
+	var chips := " ".join(st.this_over) if not st.this_over.is_empty() else "new over"
+	over_label.text = "this over: " + chips
 
 
 func set_bowling(visible_: bool, bowler_name: String, style: String, kinds: Array, idx: int, target: Vector3, meter_value: float, last_speed: String) -> void:

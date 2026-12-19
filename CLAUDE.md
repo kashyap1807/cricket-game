@@ -40,7 +40,7 @@ See `HANDOFF.md` for the current state and the next task.
 - Ball paths are arrays of samples `[t, pos, flag]`:
   - Deliveries are sampled at `BallSim.DT` = 1/240 s; the flag means "has pitched".
   - Hit balls are sampled at `HIT_DT` = 1/60 s; the flag means "still in the air".
-- The broadcast camera sits behind the bowler's arm at (0.6, 9, 52) with a 13° field of view.
+- The standard game camera sits high and close behind the bowler's end (`GAME_CAM_POS` (0, 11, 33), looking at (0, 0.2, 5.5), 21° field of view). Once the ball is hit, a camera in the stand behind the bowler follows it and zooms to keep about 16 m of field in frame (`CHASE_*` constants in `main.gd`).
 
 ## Architecture
 

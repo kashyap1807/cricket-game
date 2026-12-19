@@ -36,6 +36,19 @@ Earlier stages are all in `main`:
 - `tests/super_over_smoke.gd`: a forced tie is decided by Super Over, no errors.
 - `tests/replay_smoke.gd`: 16 replays started and 16 ended in one match, one skipped, 0 failures.
 
+## Also done: camera and HUD rework
+
+The game didn't look like cricket: the old camera sat 52 m back with a 13° lens, and the players were tiny. After a hit it cut to a high wide shot where the players were ant-sized. Big text boxes also covered the field.
+
+- **Standard camera** (`main._update_camera`, the `GAME_CAM_*` constants): high and close behind the bowler's end. The batter, keeper and slips fill the middle of the screen and the bowler runs in from the bottom. It was called "Broadcast" and is now "Standard".
+- **Chase camera** (`CHASE_*`): after a hit, a camera in the stand behind the bowler pans with the ball and zooms to keep about 16 m of field in frame, so the fielder chasing stays big.
+- **HUD** (`scripts/ui/hud.gd`):
+  - a slim score bar along the bottom: the score in the team colour, both batters, the bowler and this over, and the run rate or target
+  - a small match line top-left with the powerplay, fielding limit and reviews
+  - the controls help top-right
+  - result messages in the lower third, above the bar
+  - the functions `main.gd` calls are unchanged
+
 ## Checked and not checked on the replay work
 
 - **Seen in rendered frames:** a boundary replay (stroke from square leg, cut to the rope camera) and a caught-behind replay (keeper and slip celebrating at the end).
@@ -48,8 +61,8 @@ Earlier stages are all in `main`:
 2. **Hands don't grip the bat.** The model has no finger bones; the wrists are IK'd onto the handle and the open hands overlap it. The bat's orientation in the hands isn't matched either. Slow motion makes this more obvious.
 3. **Feet** are the model's bare feet painted as shoes, which shows in close-up cameras.
 4. **Animation is procedural** (`Poses` plus IK plus a code-driven run cycle). Close-ups look stiff, especially strokes, bowling actions and dives. Horizontal-bat shot keyframes (`Actors.start_shot`) are approximate. The replays show this at half speed.
-5. **The helmet is a plain dome** (`HumanBody._equipment`) and reads as a coloured ball from the broadcast camera.
-6. **Night barely looks like night** from the broadcast camera. Floodlights light the field evenly and the sky is mostly out of shot.
+5. **The helmet is a plain dome** (`HumanBody._equipment`) and reads as a coloured ball from the game camera.
+6. **Night barely looks like night** from the game camera. Floodlights light the field evenly and the sky is mostly out of shot.
 7. **The sound has never actually been heard.** Tests run with the audio switched off. Volumes and timbre are guesses (`scripts/audio/sfx.gd`). Replays are silent.
 8. **Scoring is a little low for T20.** It's about 6.7 runs an over against a real-world ~8. The AI batter collapses against near-perfect meter bowling (smoke test: 34/2 to 7/3 in 5 overs). Run-outs may be over-represented (they were about 13% of AI dismissals before the fielder-acceleration change; not re-measured since).
 9. **For left-handers the bowler appears to bowl round the wicket.** The display is mirrored but the logic is always over the wicket.

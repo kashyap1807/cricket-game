@@ -14,6 +14,12 @@ const REPLAY_TIME := 7.5
 const FORMATS: Array[String] = ["Quick 5 overs", "T10", "T20", "ODI 50"]
 const DIFFICULTIES: Array[String] = ["Easy", "Normal", "Hard"]
 const MENU_ROWS: Array[String] = ["Format", "Your team", "Opponent", "Difficulty", "Pitch", "Time", "Graphics", "Replays", "Toss call", "Mode"]
+const GAME_CAM_POS := Vector3(0.0, 11.0, 33.0)
+const GAME_CAM_LOOK := Vector3(0.0, 0.2, 5.5)
+const GAME_CAM_FOV := 21.0
+const CHASE_CAM_HEIGHT := 22.0
+const CHASE_CAM_Z := 60.0
+const CHASE_VIEW := 16.0          # metres of field the chase camera keeps in frame (vertically)
 const RESULT_RECORD_TIME := 0.6   # the recorder keeps running this long into RESULT so the stumps going over are caught
 const QUALITY_NAMES: Array[String] = ["High", "Balanced", "Performance"]
 const PITCH_NAMES: Array[String] = ["Balanced", "Green seamer", "Dusty turner", "Flat road"]
@@ -66,7 +72,7 @@ var cam_look := Vector3(0.0, 0.9, 1.5)
 var mir := 1.0
 var sfx: Sfx
 var cam_mode := 0
-const CAM_NAMES: Array[String] = ["Broadcast", "Batter's eye", "Stump cam", "Side-on"]
+const CAM_NAMES: Array[String] = ["Standard", "Batter's eye", "Stump cam", "Side-on"]
 var land_t := INF
 
 # Action replays (four, six, wicket)
@@ -1230,10 +1236,11 @@ func _update_trail() -> void:
 
 func _update_camera(delta: float) -> void:
 	var cam: Camera3D = w["camera"]
-	# Broadcast view: high behind the bowler's arm, long lens.
-	var want_pos := Vector3(0.6, 9.0, 52.0)
-	var want_look := Vector3(0.0, 0.7, 1.5)
-	var fov := 13.0
+	# Game view: high and close behind the bowler's end, looking down the pitch so the batter, keeper and slips
+	# fill the middle of the screen and the bowler runs in from the bottom.
+	var want_pos := GAME_CAM_POS
+	var want_look := GAME_CAM_LOOK
+	var fov := GAME_CAM_FOV
 	var follow_ball := phase == Phase.IN_FIELD or (phase == Phase.RESULT and not hit.is_empty())
 	if phase == Phase.MENU or phase == Phase.TOSS or phase == Phase.BREAK or phase == Phase.MATCH_OVER:
 		var a := Time.get_ticks_msec() / 1000.0 * 0.06
@@ -1241,10 +1248,12 @@ func _update_camera(delta: float) -> void:
 		want_look = Dims.PITCH_CENTRE + Vector3(0, 1.0, 0)
 		fov = 42.0
 	elif follow_ball:
+		# A camera in the stand behind the bowler pans with the ball and zooms so about CHASE_VIEW metres of the
+		# field stay in frame: the ball and the fielders chasing it stay big at any distance.
 		var bp: Vector3 = (w["ball"] as Node3D).position
-		want_pos = Vector3(bp.x * 0.3, 34.0, 64.0)
-		want_look = bp
-		fov = 46.0
+		want_pos = Vector3(bp.x * 0.35, CHASE_CAM_HEIGHT, CHASE_CAM_Z)
+		want_look = Vector3(bp.x, minf(bp.y, 6.0) * 0.5, bp.z)
+		fov = clampf(rad_to_deg(2.0 * atan(CHASE_VIEW * 0.5 / maxf(want_pos.distance_to(want_look), 1.0))), 8.0, 42.0)
 	elif phase == Phase.ACTION_REPLAY:
 		# A low fixed camera that watches the ball and zooms to keep it framed. Bowled: behind the stumps.
 		# Boundaries: low at square leg for the stroke, then a cut to the rope as the ball arrives.
