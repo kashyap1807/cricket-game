@@ -13,7 +13,8 @@ const REVIEW_WINDOW_TIME := 5.0
 const REPLAY_TIME := 7.5
 const FORMATS: Array[String] = ["Quick 5 overs", "T10", "T20", "ODI 50"]
 const DIFFICULTIES: Array[String] = ["Easy", "Normal", "Hard"]
-const MENU_ROWS: Array[String] = ["Format", "Your team", "Opponent", "Difficulty", "Pitch", "Time", "Toss call", "Mode"]
+const MENU_ROWS: Array[String] = ["Format", "Your team", "Opponent", "Difficulty", "Pitch", "Time", "Graphics", "Toss call", "Mode"]
+const QUALITY_NAMES: Array[String] = ["High", "Balanced", "Performance"]
 const PITCH_NAMES: Array[String] = ["Balanced", "Green seamer", "Dusty turner", "Flat road"]
 
 var rng := RandomNumberGenerator.new()
@@ -29,7 +30,7 @@ var autoplay := false
 var force_lbw := false
 
 var menu_sel := 0
-var menu := {"Format": 0, "Your team": 0, "Opponent": 1, "Difficulty": 1, "Pitch": 0, "Time": 0, "Toss call": 0, "Mode": 0}
+var menu := {"Format": 0, "Your team": 0, "Opponent": 1, "Difficulty": 1, "Pitch": 0, "Time": 0, "Graphics": 1, "Toss call": 0, "Mode": 0}
 var card_page := -1
 
 # Your bowling choices
@@ -73,6 +74,9 @@ func _ready() -> void:
 	rng.randomize()
 	var args := OS.get_cmdline_user_args()
 	force_lbw = "--force-lbw" in args
+	Actors.realistic = not ("--simple" in args)
+	if "--fps" in args:
+		print("GPU: %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
 	w = WorldBuilder.build(self, Team.make(Team.ALL[0]).color, Team.make(Team.ALL[1]).color)
 	hud = Hud.new()
 	add_child(hud)
@@ -83,6 +87,9 @@ func _ready() -> void:
 	actors.new_ball("pace", Fielding.field_for("pace", 2))
 	if "--night" in args:
 		menu["Time"] = 1
+	for arg in args:
+		if arg.begins_with("--quality="):
+			menu["Graphics"] = clampi(int(arg.substr(10)), 0, 2)
 	for arg in args:
 		if arg.begins_with("--cam="):
 			cam_mode = clampi(int(arg.substr(6)), 0, CAM_NAMES.size() - 1)
@@ -132,12 +139,14 @@ func _menu_value(key: String) -> String:
 			return PITCH_NAMES[i]
 		"Time":
 			return ["Day", "Day/night (floodlights)"][i]
+		"Graphics":
+			return QUALITY_NAMES[i]
 	return ["Play the match", "Watch computer v computer"][i]
 
 
 func _menu_key(code: int) -> void:
 	var key := MENU_ROWS[menu_sel]
-	var counts := {"Format": FORMATS.size(), "Your team": 4, "Opponent": 4, "Difficulty": 3, "Pitch": 4, "Time": 2, "Toss call": 2, "Mode": 2}
+	var counts := {"Format": FORMATS.size(), "Your team": 4, "Opponent": 4, "Difficulty": 3, "Pitch": 4, "Time": 2, "Graphics": 3, "Toss call": 2, "Mode": 2}
 	match code:
 		KEY_UP:
 			menu_sel = (menu_sel + MENU_ROWS.size() - 1) % MENU_ROWS.size()
@@ -176,6 +185,7 @@ func _apply_conditions() -> void:
 	Delivery.pitch = PITCH_NAMES[menu["Pitch"]]
 	Delivery.night = menu["Time"] == 1
 	WorldBuilder.set_night(w, Delivery.night)
+	WorldBuilder.set_quality(w, menu["Graphics"])
 
 
 ## Starts a quick match directly (used by the automated play test).
@@ -294,8 +304,16 @@ func _reset_field() -> void:
 
 # ================================================================== per frame
 
+var _fps_t := 0.0
+
+
 func _process(delta: float) -> void:
 	phase_t += delta
+	if OS.get_cmdline_user_args().has("--fps"):
+		_fps_t += delta
+		if _fps_t > 2.0:
+			_fps_t = 0.0
+			print("FPS %d" % Engine.get_frames_per_second())
 	match phase:
 		Phase.READY:
 			_tick_ready(delta)
@@ -958,16 +976,30 @@ func _commentary_kind(b: Dictionary, head: String) -> String:
 	return "dot"
 
 
+## The crowd jumps up on big moments and settles back down.
+func _crowd_excite(level: float) -> void:
+	var m := WorldBuilder.crowd_material
+	if m == null:
+		return
+	m.set_shader_parameter("excite", level)
+	var tw := create_tween()
+	tw.tween_interval(1.2)
+	tw.tween_method(func(v: float): m.set_shader_parameter("excite", v), level, 0.0, 2.0)
+
+
 func _crowd_reacts(b: Dictionary, head: String, note: String) -> void:
 	if String(b.get("wicket", "")) != "" and note == "":
 		sfx.play("roar", 0.0)
 		sfx.play("applause", -6.0)
+		_crowd_excite(0.9)
 	elif int(b.get("boundary", 0)) == 6:
 		sfx.play("roar", 0.0)
 		sfx.play("applause", -4.0)
+		_crowd_excite(1.0)
 	elif int(b.get("boundary", 0)) == 4:
 		sfx.play("roar", -5.0)
 		sfx.play("applause", -6.0)
+		_crowd_excite(0.6)
 	elif head == "Beaten!" or head.begins_with("DROPPED"):
 		sfx.play("ooh", -3.0)
 

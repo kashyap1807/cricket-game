@@ -27,6 +27,7 @@ var _signal_until := 0.0
 var _bowl_style := "pace"
 var _ball_pos := Vector3.ZERO
 var batters_running := false
+static var realistic := true     # false: the old primitive figures (faster, used by the rig gallery)
 ## -1 while a left-hander is on strike: everything on the field is shown mirrored (the game logic is not).
 var mirror := 1.0
 
@@ -40,14 +41,15 @@ func _batter_basis() -> Basis:
 	return Basis.from_scale(Vector3(mirror, 1.0, 1.0)) * Basis(Vector3.UP, PI / 2.0)
 
 
+## Coloured limited-overs kit: shirt in the team colour, trousers a darker shade of it.
 static func batting_kit(col: Color) -> Dictionary:
-	return {"shirt": col, "headgear": "helmet", "cap": col.darkened(0.45), "pads": true, "gloves": true}
+	return {"shirt": col, "trousers": col.darkened(0.55), "headgear": "helmet", "cap": col.darkened(0.45), "pads": true, "gloves": true}
 
 
 static func fielding_kit(col: Color, keeper: bool = false) -> Dictionary:
 	if keeper:
-		return {"shirt": col, "headgear": "cap", "cap": col.darkened(0.4), "pads": true, "keeper": true}
-	return {"shirt": col, "headgear": "cap", "cap": col.darkened(0.4)}
+		return {"shirt": col, "trousers": col.darkened(0.55), "headgear": "cap", "cap": col.darkened(0.4), "pads": true, "keeper": true}
+	return {"shirt": col, "trousers": col.darkened(0.55), "headgear": "cap", "cap": col.darkened(0.4)}
 
 
 func setup(root_: Node3D, bat_col: Color, field_col: Color) -> void:
@@ -58,8 +60,8 @@ func setup(root_: Node3D, bat_col: Color, field_col: Color) -> void:
 	non_striker = _rig(batting_kit(bat_col))
 	ns_bat = _make_bat(non_striker)
 	bowler = _rig(fielding_kit(field_col))
-	var ump_kit := {"shirt": Color(0.96, 0.96, 0.95), "trousers": Color(0.13, 0.13, 0.16), "headgear": "hat",
-		"cap": Color(0.95, 0.95, 0.9), "shoes": Color(0.1, 0.1, 0.1)}
+	var ump_kit := {"shirt": Color(0.72, 0.84, 0.95), "trousers": Color(0.1, 0.1, 0.12), "headgear": "hat",
+		"cap": Color(0.95, 0.95, 0.9), "shoes": Color(0.08, 0.08, 0.08)}
 	umpire = _rig(ump_kit)
 	leg_umpire = _rig(ump_kit)
 	for i in 10:
@@ -88,10 +90,21 @@ func set_running(on: bool) -> void:
 		non_striker.set_pose(Poses.STAND, 8.0)
 
 
+var _built := 0
+
+
+## Each player: an invisible animation rig driving a realistic, kitted human body.
 func _rig(kit: Dictionary) -> Rig:
 	var r := Rig.new()
 	root.add_child(r)
-	r.build(kit)
+	var k := kit.duplicate()
+	k["skin_tone"] = [0, 1, 2, 0, 3, 1, 2, 0, 1, 3, 2, 0, 1, 2, 3, 0][_built % 16]
+	_built += 1
+	if realistic:
+		r.build(k, false)
+		r.body = HumanBody.dress(r, k)
+	else:
+		r.build(k)
 	return r
 
 

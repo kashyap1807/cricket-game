@@ -11,7 +11,12 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
 
 ## A match
 
-1. On the menu, pick the format (Quick 5 overs, T10, T20 or ODI 50), your team, the opponent, the difficulty, the pitch (Balanced, Green seamer, Dusty turner, Flat road), day or floodlit night, and your toss call.
+1. On the menu, pick:
+   - the format (Quick 5 overs, T10, T20 or ODI 50)
+   - your team and the opponent, and the difficulty
+   - the pitch (Balanced, Green seamer, Dusty turner, Flat road)
+   - day or floodlit night
+   - graphics (High, Balanced, Performance), and your toss call
 2. If you win the toss, choose to bat or bowl.
 3. You bat when your side bats and bowl when it fields.
 4. Innings break: scorecard and target. Then the chase. Then the result ("won by 23 runs", "won by 4 wickets (7 balls left)") with full scorecards.
@@ -48,6 +53,16 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
 **Any time:** V = camera (Broadcast, Batter's eye, Stump cam, Side-on), K = scorecard, H = help, Esc = menu, Space = next ball.
 
 ## What's in it
+
+- **Realistic look:**
+  - Every player is a realistic human body. It's CC0, see `assets/LICENSES.md`.
+  - A shader dresses each player in their team's coloured kit with shoes and varied skin tones. Helmets, caps, umpire hats, pads and gloves are fixed to the bones.
+  - Our own animation rig drives each body's 24 bones every frame (`scripts/characters/human_body.gd`). Two-bone IK keeps hands on the bat and feet on the ground.
+  - The ground uses photographic grass and pitch textures, with mowing stripes and a worn pitch.
+  - A real HDR sky photo lights the scene, rendered with a filmic tonemapper (AgX), soft sun shadows, ambient occlusion, bounced light, temporal anti-aliasing and slight broadcast-camera blur on the stands.
+  - A white ball and black sightscreens, as in coloured-kit cricket.
+  - About 15,000 seated spectators who sway, then jump up with their arms in the air for boundaries and wickets.
+- **Graphics presets:** on a GTX 1650 at 1600×900, Balanced runs at a steady 60 fps (the screen's limit), High at about 48 fps, and Performance at 60.
 
 - **Ball physics** (`scripts/physics/ball_sim.gd`): drag, late swing, drift, bounce, seam and spin. A release solver makes every delivery pitch where the bowler aimed it.
 - **Shots** (`scripts/batting/shot_system.gd`): about 45 named shots from direction × footwork × stroke. The result depends on timing, line, height and late movement. Edges, top edges and played-ons happen naturally.
@@ -93,9 +108,12 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
 
 Developer extras:
 - `-- --autoplay --force-lbw` makes every ball pad up.
-- `--night` starts under lights, `--cam=1` starts in the batter's-eye view.
+- `--night` starts under lights, and `--cam=1` starts in the batter's-eye view.
+- `--quality=0|1|2` picks a graphics preset, and `--fps` prints the frame rate.
+- `--simple` swaps the realistic players for the old primitive figures.
+- `res://scenes/model_view.tscn` shows the human model.
 - `res://scenes/gallery.tscn` shows the player rig's poses.
 
 ## Next steps
 
-Action replays, Test matches, field settings you can edit, tournaments, player models with motion-captured animation, and the Android build.
+Action replays, Test matches, field settings you can edit, tournaments, finger and wrist detail on the bat grip, more body types and faces, and motion-captured animation.

@@ -37,6 +37,8 @@ var look_target = null
 var gait_enabled := true
 var gait_scale := 1.0
 
+var body: HumanBody = null        # the realistic skinned human this rig drives (null = show the primitive figure)
+var _visual := true
 var _last_pos := Vector3.ZERO
 var _speed := 0.0
 var _vel_local := Vector3.ZERO
@@ -55,8 +57,10 @@ static func default_pose() -> Dictionary:
 
 
 ## kit keys: shirt, trousers, skin, headgear ("helmet" | "cap" | "hat" | ""), pads, gloves, keeper, shoes
-func build(kit_: Dictionary) -> Rig:
+## visual = false builds only the joints (an invisible driver for a HumanBody).
+func build(kit_: Dictionary, visual: bool = true) -> Rig:
 	kit = kit_
+	_visual = visual
 	var shirt := WorldBuilder.mat(kit.get("shirt", Color(0.2, 0.3, 0.7)), 0.85)
 	var trousers := WorldBuilder.mat(kit.get("trousers", Color(0.95, 0.95, 0.93)), 0.9)
 	var skin := WorldBuilder.mat(kit.get("skin", Color(0.6, 0.43, 0.32)), 0.7)
@@ -107,7 +111,17 @@ func build(kit_: Dictionary) -> Rig:
 
 	cur = default_pose()
 	tgt = cur.duplicate()
+	if not visual:
+		_strip_meshes(self)
 	return self
+
+
+func _strip_meshes(n: Node) -> void:
+	for c in n.get_children():
+		if c is MeshInstance3D:
+			c.queue_free()
+		else:
+			_strip_meshes(c)
 
 
 func _joint(parent: Node3D, n: String, pos: Vector3) -> Node3D:
@@ -227,12 +241,20 @@ func _apply(delta: float) -> void:
 			(shoulder[side] as Node3D).rotation = ar
 			(elbow[side] as Node3D).rotation = Vector3(float(cur["elbow_" + side]) + w * 1.1 * run_k, 0.0, 0.0)
 
+	_look()
+	if body != null:
+		body.retarget()
+
+
+func _look() -> void:
 	if look_target != null:
 		var lt: Vector3 = look_target
 		var to := lt - head.global_position
 		var fwd := -chest.global_basis.z
 		if to.length() > 0.2 and fwd.dot(to.normalized()) > -0.2 and absf(to.normalized().y) < 0.97:
-			head.look_at(lt, Vector3.UP)
+			# Look in rig space so a mirrored rig turns its head the right way.
+			var dl := (global_basis.inverse() * to).normalized()
+			head.global_basis = global_basis * Basis.looking_at(dl, Vector3.UP)
 		else:
 			head.rotation = Vector3.ZERO
 	else:
@@ -240,23 +262,25 @@ func _apply(delta: float) -> void:
 
 
 ## Two-bone IK: points root_j's -y at the elbow/knee and mid_j's -y at the target, bending towards the pole.
+## Solved in the rig's own space, so a mirrored rig (a left-hander) stays consistent.
 func _solve(root_j: Node3D, mid_j: Node3D, target: Vector3, pole: Vector3, a: float, b: float) -> void:
-	var s := root_j.global_position
-	var to_t := target - s
+	var s := to_local(root_j.global_position)
+	var tl := to_local(target)
+	var to_t := tl - s
 	var dist := to_t.length()
 	var dir := to_t / dist if dist > 0.0001 else Vector3.DOWN
 	var d := clampf(dist, 0.05, a + b - 0.002)
 	var cos_a := clampf((a * a + d * d - b * b) / (2.0 * a * d), -1.0, 1.0)
 	var sin_a := sqrt(1.0 - cos_a * cos_a)
-	var pd := pole - s
+	var pd := to_local(pole) - s
 	var perp := pd - dir * pd.dot(dir)
 	if perp.length() < 0.0001:
 		perp = dir.cross(Vector3.RIGHT)
 	perp = perp.normalized()
 	var e := s + (dir * cos_a + perp * sin_a) * a
 	var reach := s + dir * d
-	root_j.global_basis = _bone_basis(e - s, perp)
-	mid_j.global_basis = _bone_basis(reach - e, perp)
+	root_j.global_basis = global_basis * _bone_basis(e - s, perp)
+	mid_j.global_basis = global_basis * _bone_basis(reach - e, perp)
 
 
 static func _bone_basis(v: Vector3, hint: Vector3) -> Basis:
