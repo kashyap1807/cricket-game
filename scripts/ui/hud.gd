@@ -16,6 +16,7 @@ var message: Label
 var sub_message: Label
 var commentary: Label
 var prompt: Label
+var replay_tag: PanelContainer
 var help: Label
 var help_panel: PanelContainer
 var score_panel: PanelContainer
@@ -64,6 +65,19 @@ func _ready() -> void:
 	sub_message = _label(root, 24, Color(1.0, 0.95, 0.75))
 	_anchor(sub_message, Control.PRESET_CENTER_TOP, -600, 172, 600, 206)
 	sub_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	replay_tag = _panel(root, Vector2(0, 0), Color(0.75, 0.08, 0.08, 0.92))
+	_anchor(replay_tag, Control.PRESET_CENTER_TOP, -90, 16, 90, 16)
+	replay_tag.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var rv := VBoxContainer.new()
+	replay_tag.add_child(rv)
+	var rl := _label(rv, 26, WHITE)
+	rl.text = "REPLAY  0.5x"
+	rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var rs := _label(rv, 14, Color(1.0, 0.85, 0.85))
+	rs.text = "SPACE to skip"
+	rs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	replay_tag.visible = false
 
 	prompt = _label(root, 26, AMBER)
 	_anchor(prompt, Control.PRESET_CENTER, -600, 70, 600, 110)
@@ -171,6 +185,11 @@ func show_message(text: String, color: Color = WHITE, sub: String = "", seconds:
 	message.label_settings.font_color = color
 	sub_message.text = sub
 	_msg_time = seconds
+
+
+## The red "REPLAY" tag shown during action replays.
+func show_replay_tag(on: bool) -> void:
+	replay_tag.visible = on
 
 
 func set_in_play(visible_: bool) -> void:

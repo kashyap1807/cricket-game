@@ -4,7 +4,7 @@ extends Node3D
 ## "-- --autoplay" starts a quick computer-v-computer match; "--force-lbw" makes every ball pad up (developer check).
 
 enum Mode { BAT, BOWL, AUTO }
-enum Phase { MENU, TOSS, READY, RUNUP, FLIGHT, IN_FIELD, REVIEW_WINDOW, REPLAY, RESULT, BREAK, MATCH_OVER }
+enum Phase { MENU, TOSS, READY, RUNUP, FLIGHT, IN_FIELD, REVIEW_WINDOW, REPLAY, ACTION_REPLAY, RESULT, BREAK, MATCH_OVER }
 
 const RUNUP_TIME := 1.6
 const READY_TIME := 1.3
@@ -13,7 +13,8 @@ const REVIEW_WINDOW_TIME := 5.0
 const REPLAY_TIME := 7.5
 const FORMATS: Array[String] = ["Quick 5 overs", "T10", "T20", "ODI 50"]
 const DIFFICULTIES: Array[String] = ["Easy", "Normal", "Hard"]
-const MENU_ROWS: Array[String] = ["Format", "Your team", "Opponent", "Difficulty", "Pitch", "Time", "Graphics", "Toss call", "Mode"]
+const MENU_ROWS: Array[String] = ["Format", "Your team", "Opponent", "Difficulty", "Pitch", "Time", "Graphics", "Replays", "Toss call", "Mode"]
+const RESULT_RECORD_TIME := 0.6   # the recorder keeps running this long into RESULT so the stumps going over are caught
 const QUALITY_NAMES: Array[String] = ["High", "Balanced", "Performance"]
 const PITCH_NAMES: Array[String] = ["Balanced", "Green seamer", "Dusty turner", "Flat road"]
 
@@ -30,7 +31,7 @@ var autoplay := false
 var force_lbw := false
 
 var menu_sel := 0
-var menu := {"Format": 0, "Your team": 0, "Opponent": 1, "Difficulty": 1, "Pitch": 0, "Time": 0, "Graphics": 1, "Toss call": 0, "Mode": 0}
+var menu := {"Format": 0, "Your team": 0, "Opponent": 1, "Difficulty": 1, "Pitch": 0, "Time": 0, "Graphics": 1, "Replays": 0, "Toss call": 0, "Mode": 0}
 var card_page := -1
 
 # Your bowling choices
@@ -67,6 +68,14 @@ var sfx: Sfx
 var cam_mode := 0
 const CAM_NAMES: Array[String] = ["Broadcast", "Batter's eye", "Stump cam", "Side-on"]
 var land_t := INF
+
+# Action replays (four, six, wicket)
+var replay := Replay.new()
+var replay_pending := false
+var replay_kind := ""             # "bowled", "wicket" or "boundary": picks the replay cameras
+var replay_big := false           # a six: the boundary camera sits higher
+var replay_end_ball := Vector3.ZERO
+var replay_stage := 0
 var bounce_played := false     # -1 while a left-hander is on strike: the field is shown mirrored, the logic is unchanged
 
 
@@ -75,6 +84,8 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	force_lbw = "--force-lbw" in args
 	Actors.realistic = not ("--simple" in args)
+	if "--no-replays" in args:
+		menu["Replays"] = 1
 	if "--fps" in args:
 		print("GPU: %s (%s)" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor()])
 	w = WorldBuilder.build(self, Team.make(Team.ALL[0]).color, Team.make(Team.ALL[1]).color)
@@ -141,12 +152,14 @@ func _menu_value(key: String) -> String:
 			return ["Day", "Day/night (floodlights)"][i]
 		"Graphics":
 			return QUALITY_NAMES[i]
+		"Replays":
+			return ["On", "Off"][i]
 	return ["Play the match", "Watch computer v computer"][i]
 
 
 func _menu_key(code: int) -> void:
 	var key := MENU_ROWS[menu_sel]
-	var counts := {"Format": FORMATS.size(), "Your team": 4, "Opponent": 4, "Difficulty": 3, "Pitch": 4, "Time": 2, "Graphics": 3, "Toss call": 2, "Mode": 2}
+	var counts := {"Format": FORMATS.size(), "Your team": 4, "Opponent": 4, "Difficulty": 3, "Pitch": 4, "Time": 2, "Graphics": 3, "Replays": 2, "Toss call": 2, "Mode": 2}
 	match code:
 		KEY_UP:
 			menu_sel = (menu_sel + MENU_ROWS.size() - 1) % MENU_ROWS.size()
@@ -277,6 +290,8 @@ func _to_ready() -> void:
 	meter_locked = -1.0
 	meter_value = 0.0
 	trail_points.clear()
+	replay.clear()
+	replay_pending = false
 	_clear_tracking()
 	hud.hide_drs()
 	hud.set_prompt("")
@@ -328,9 +343,14 @@ func _process(delta: float) -> void:
 				_start_replay(false)
 		Phase.REPLAY:
 			_tick_replay()
+		Phase.ACTION_REPLAY:
+			_tick_action_replay(delta)
 		Phase.RESULT:
 			if phase_t >= RESULT_TIME:
-				_after_result()
+				if replay_pending:
+					_begin_action_replay()
+				else:
+					_after_result()
 		Phase.BREAK:
 			if autoplay and phase_t > 6.0:
 				_start_innings()
@@ -342,7 +362,10 @@ func _process(delta: float) -> void:
 		ball.visible = true
 		ball.global_position = (actors.bowler.wrist["r"] as Node3D).global_position + Vector3(0, -0.05, 0)
 	var live := phase == Phase.FLIGHT or phase == Phase.IN_FIELD
-	actors.update(delta, ball.global_position, live)
+	if phase != Phase.ACTION_REPLAY:
+		actors.update(delta, ball.global_position, live)
+	if _replays_on() and (phase in [Phase.RUNUP, Phase.FLIGHT, Phase.IN_FIELD] or (phase == Phase.RESULT and phase_t < RESULT_RECORD_TIME)):
+		replay.record(delta, actors, w)
 	_update_camera(delta)
 	_update_trail()
 	if st != null and phase != Phase.MENU and phase != Phase.TOSS:
@@ -639,7 +662,10 @@ func _skip() -> void:
 			if mode != Mode.BOWL:
 				_begin_runup()
 		Phase.RESULT:
+			replay_pending = false
 			_after_result()
+		Phase.ACTION_REPLAY:
+			_end_action_replay()
 		Phase.REVIEW_WINDOW:
 			_start_replay(false)
 		Phase.REPLAY:
@@ -730,6 +756,7 @@ func _begin_field() -> void:
 	hit = Fielding.resolve(res["pos"], res["exit_vel"], field, rng)
 	run = Running.new()
 	run.start(hit, 0.5 if mode == Mode.BAT else _aggression(), rng)
+	replay.mark_contact()
 	field_t = 0.0
 	throw_started = false
 	phase = Phase.IN_FIELD
@@ -940,8 +967,57 @@ func _complete_ball(b: Dictionary, head: String, col: Color, sub: String) -> voi
 	hud.show_message(head, col, sub, RESULT_TIME + 0.3)
 	if autoplay:
 		print("%d.%s %-26s %-18s %s -> %s %s" % [game.innings.size(), st.overs_text(), last_speed, head, sub, st.batting.short, st.score_text()])
+	# TV shows a slow-motion replay of every boundary and wicket. An LBW already had the ball-tracking replay,
+	# and a wicket voided by a no-ball (note != "") isn't one.
+	var wicket := String(b.get("wicket", ""))
+	var boundary := int(b.get("boundary", 0))
+	replay_pending = false
+	if _replays_on() and (boundary > 0 or (wicket != "" and wicket != "LBW" and note == "")):
+		replay_pending = true
+		replay_big = boundary == 6
+		replay_kind = "boundary" if boundary > 0 else ("bowled" if wicket == "Bowled" and not res.get("played_on", false) else "wicket")
 	phase = Phase.RESULT
 	phase_t = 0.0
+
+
+func _replays_on() -> bool:
+	return int(menu["Replays"]) == 0 and Actors.realistic
+
+
+## Slow-motion replay of the last ball from other angles: the bodies, ball, bats, stumps and bails are played
+## back from the recording; the rigs and Actors are frozen so they don't pose over it.
+func _begin_action_replay() -> void:
+	replay_pending = false
+	if not replay.begin():
+		_after_result()
+		return
+	phase = Phase.ACTION_REPLAY
+	phase_t = 0.0
+	replay_stage = 0
+	replay_end_ball = replay.frames[replay.frames.size() - 1].ball
+	if autoplay:
+		print("  replay (%s) from frame %d, %.1f s of play at %.1fx" % [replay_kind, Engine.get_frames_drawn(), replay.end_t - replay.start_t, Replay.SPEED])
+	for r in Replay._players(actors):
+		(r as Rig).set_process(false)
+	trail_points.clear()
+	hud.show_message("")
+	hud.show_replay_tag(true)
+	hud.set_commentary("")
+
+
+func _tick_action_replay(delta: float) -> void:
+	if replay.tick(delta, actors, w):
+		_end_action_replay()
+
+
+func _end_action_replay() -> void:
+	replay.playing = false
+	for r in Replay._players(actors):
+		(r as Rig).set_process(true)
+	hud.show_replay_tag(false)
+	trail_points.clear()
+	replay_pending = false
+	_after_result()
 
 
 func _commentary_kind(b: Dictionary, head: String) -> String:
@@ -1139,7 +1215,7 @@ func _draw_tracking() -> void:
 func _update_trail() -> void:
 	var im: ImmediateMesh = (w["trail"] as MeshInstance3D).mesh
 	im.clear_surfaces()
-	if phase == Phase.FLIGHT or (phase == Phase.IN_FIELD and field_t <= float(hit.get("t", 0.0))):
+	if phase == Phase.FLIGHT or phase == Phase.ACTION_REPLAY or (phase == Phase.IN_FIELD and field_t <= float(hit.get("t", 0.0))):
 		trail_points.append((w["ball"] as Node3D).position)
 		if trail_points.size() > 24:
 			trail_points.remove_at(0)
@@ -1169,6 +1245,30 @@ func _update_camera(delta: float) -> void:
 		want_pos = Vector3(bp.x * 0.3, 34.0, 64.0)
 		want_look = bp
 		fov = 46.0
+	elif phase == Phase.ACTION_REPLAY:
+		# A low fixed camera that watches the ball and zooms to keep it framed. Bowled: behind the stumps.
+		# Boundaries: low at square leg for the stroke, then a cut to the rope as the ball arrives.
+		var bp: Vector3 = (w["ball"] as Node3D).position
+		var stage := 0
+		if replay_kind == "boundary" and replay.replay_time() > replay.contact_in_play() + 0.6:
+			stage = 1
+		if replay_kind == "bowled":
+			want_pos = Vector3(0.25, 0.42, -2.6)
+		elif stage == 1:
+			var out := Vector3(replay_end_ball.x - Dims.PITCH_CENTRE.x, 0.0, replay_end_ball.z - Dims.PITCH_CENTRE.z)
+			out = out.normalized() if out.length() > 1.0 else Vector3(0.0, 0.0, -1.0)
+			# Inside the rope, off to one side: the boards and sightscreens stand just behind it.
+			want_pos = Dims.PITCH_CENTRE + out * (Dims.BOUNDARY_RADIUS - 10.0) + Vector3(-out.z, 0.0, out.x) * 7.0 \
+				+ Vector3(0.0, 1.8 if replay_big else 1.2, 0.0)
+		else:
+			want_pos = _vis(Vector3(13.0, 1.3, 3.0))
+		want_look = Vector3(bp.x, maxf(bp.y, 0.35), bp.z)
+		fov = clampf(rad_to_deg(2.0 * atan(5.0 / maxf(want_pos.distance_to(bp), 1.0))), 16.0, 50.0)
+		if stage != replay_stage:
+			replay_stage = stage
+			cam_pos = want_pos
+			cam_look = want_look
+			cam.fov = fov
 	elif phase == Phase.REPLAY:
 		want_pos = _vis(Vector3(0.7, 2.1, 14.0))
 		want_look = Vector3(0.0, 0.4, 1.2)
@@ -1189,6 +1289,8 @@ func _update_camera(delta: float) -> void:
 	var k := 1.0 - exp(-4.5 * delta)
 	if cam_mode != 0 and phase in [Phase.READY, Phase.RUNUP, Phase.FLIGHT]:
 		k = 1.0 - exp(-12.0 * delta)
+	if phase == Phase.ACTION_REPLAY:
+		k = 1.0 - exp(-9.0 * delta)
 	cam_pos = cam_pos.lerp(want_pos, k)
 	cam_look = cam_look.lerp(want_look, k)
 	cam.fov = lerpf(cam.fov, fov, k)

@@ -46,7 +46,8 @@ See `HANDOFF.md` for the current state and the next task.
 ## Architecture
 
 ```
-main.gd (Phase state machine: MENU → TOSS → READY → RUNUP → FLIGHT → IN_FIELD → REVIEW_WINDOW → REPLAY → RESULT → BREAK → MATCH_OVER)
+main.gd (Phase state machine: MENU → TOSS → READY → RUNUP → FLIGHT → IN_FIELD → REVIEW_WINDOW → REPLAY → RESULT → ACTION_REPLAY → BREAK → MATCH_OVER)
+ ├─ Replay .................................. ring buffer of the last 8 s (ball, skeletons, bats, stumps) and slow-motion playback
  ├─ Match / MatchState / MatchFormat ........ toss, innings, chase, Super Over, cards, format rules
  ├─ AiBowler → Delivery.make() → BallSim .... aim, release solver, flight (swing, seam, spin, bounce)
  ├─ AiBatter / your keys → ShotSystem ....... 360° shot choice and the contact model
@@ -67,6 +68,11 @@ main.gd (Phase state machine: MENU → TOSS → READY → RUNUP → FLIGHT → I
   3. `_tick_flight` plays the ball back.
   4. On contact, `_begin_field()` runs `Fielding.resolve` and `Running.start`, then `_tick_field` plays them out.
   5. The ball ends through `_finish_hit()` or `_end_delivery()`, then `_complete_ball()`, which calls `MatchState.record()`, the crowd, the umpire signal and the commentary.
+- **Action replay (four, six, wicket; not LBW):**
+  - `Replay.record()` runs from `main._process` in `RUNUP`, `FLIGHT` and `IN_FIELD`, plus the first 0.6 s of `RESULT` so the bails are caught. It snapshots at 30 Hz: the ball, every `Rig`'s transform, every `HumanBody` bone pose, the bats, stumps and bails. `_begin_field()` marks the contact time and `_to_ready()` clears the buffer.
+  - `_complete_ball()` sets `replay_pending`. When `RESULT` ends, `_begin_action_replay()` switches to `Phase.ACTION_REPLAY`: it stops each `Rig._process`, skips `actors.update`, and `Replay.tick()` writes interpolated poses straight onto the skeletons at 0.5× speed.
+  - Cameras are in `_update_camera`: stump cam for bowled, low square-leg for wickets, and for boundaries a cut from square leg to a low camera inside the rope. Space skips (`_end_action_replay()`).
+  - Only with the realistic bodies (`Actors.realistic`); the menu row "Replays" or `--no-replays` turns it off.
 - **LBW:** `_lbw_appeal()`, then `_start_replay(reviewed)` (ball-tracking graphic), then `_finish_lbw()`. Umpire's Call reviews aren't lost (`MatchState.use_review`).
 - **Innings:** `_after_result()` calls `Match.next_innings()`. That returns false when the match is over. A tie starts Super Overs (Appendix F).
 - **Animation:**
@@ -92,6 +98,7 @@ CricketGame/
 │  ├─ ai/ai_batter.gd  ai/ai_bowler.gd
 │  ├─ game/ball_resolver.gd   per-ball resolution (BallResolver)
 │  ├─ game/running.gd         running between the wickets and run-outs (Running)
+│  ├─ game/replay.gd          action-replay recorder and player (Replay)
 │  ├─ game/main.gd            state machine, input, cameras, glue (largest file: candidate for splitting)
 │  ├─ fielding/fielding.gd    field placements per phase, catch/field/boundary resolution (Fielding)
 │  ├─ rules/lbw_engine.gd  rules/match_state.gd  rules/match_format.gd
@@ -108,7 +115,8 @@ CricketGame/
 └─ tests/
    ├─ run_tests.gd            logic tests (94 checks)
    ├─ play_smoke.gd           a whole quick match through the real game, driven by key presses
-   └─ super_over_smoke.gd     forced tie → Super Over through the real game
+   ├─ super_over_smoke.gd     forced tie → Super Over through the real game
+   └─ replay_smoke.gd         a computer-v-computer match: every replay starts, ends and hands back; one is skipped
 ```
 
 ## Commands
@@ -122,6 +130,7 @@ CricketGame/
 & "C:\Godot\Godot_v4.8-stable_win64_console.exe" --headless --path "C:\Godot\CricketGame" -s res://tests/run_tests.gd
 & "C:\Godot\Godot_v4.8-stable_win64_console.exe" --headless --path "C:\Godot\CricketGame" --fixed-fps 60 -s res://tests/play_smoke.gd
 & "C:\Godot\Godot_v4.8-stable_win64_console.exe" --headless --path "C:\Godot\CricketGame" --fixed-fps 60 -s res://tests/super_over_smoke.gd
+& "C:\Godot\Godot_v4.8-stable_win64_console.exe" --headless --path "C:\Godot\CricketGame" --fixed-fps 60 -s res://tests/replay_smoke.gd
 # parse-check one script
 & "C:\Godot\Godot_v4.8-stable_win64_console.exe" --headless --path "C:\Godot\CricketGame" --check-only -s res://scripts/game/main.gd
 # render frames to look at (PNG sequence); then open a few PNGs
@@ -141,6 +150,7 @@ User arguments (after `--`):
 | `--force-lbw` | every ball pads up (DRS check) |
 | `--log-frames` | print the frame number when a left-hander is on strike |
 | `--no-crowd` | hide the crowd (performance check) |
+| `--no-replays` | switch action replays off |
 
 ## GDScript and Godot gotchas learned here
 

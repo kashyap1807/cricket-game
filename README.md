@@ -16,7 +16,7 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
    - your team and the opponent, and the difficulty
    - the pitch (Balanced, Green seamer, Dusty turner, Flat road)
    - day or floodlit night
-   - graphics (High, Balanced, Performance), and your toss call
+   - graphics (High, Balanced, Performance), action replays on or off, and your toss call
 2. If you win the toss, choose to bat or bowl.
 3. You bat when your side bats and bowl when it fields.
 4. Innings break: scorecard and target. Then the chase. Then the result ("won by 23 runs", "won by 4 wickets (7 balls left)") with full scorecards.
@@ -79,6 +79,10 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
   - Fast short balls per over: 1 in T20I, 2 in ODI.
   - Powerplay fielding limits: T20I 2 / 5; ODI 2 / 4 / 5.
   - Bowler over limits, and no bowler bowls consecutive overs.
+- **Action replays** (`scripts/game/replay.gd`): after every four, six and wicket (LBWs get the ball-tracking replay instead) the last few seconds play again at half speed from other angles.
+  - Wickets: a low camera at square leg, or behind the stumps for a bowled.
+  - Boundaries: square leg for the stroke, then a cut to a low camera by the rope.
+  - Space skips a replay. Turn them off on the menu or with `--no-replays`.
 - **Left-handed batters:** each team has some. The field, run-up and graphics mirror for them, while the game logic stays the same tested code.
 - **Pitch and conditions:**
   - A green pitch seams and bounces.
@@ -105,6 +109,7 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
   - an AI-v-AI balance run over 3,000 balls (about 6 runs an over, a wicket every ~20 balls)
 - `play_smoke.gd` plays a whole quick match through the real game with key presses.
 - `super_over_smoke.gd` forces a tie and plays the Super Over(s) through the real game.
+- `replay_smoke.gd` plays a computer-v-computer match and checks that every replay starts, ends and hands back to play.
 
 Developer extras:
 - `-- --autoplay --force-lbw` makes every ball pad up.
@@ -116,4 +121,4 @@ Developer extras:
 
 ## Next steps
 
-Action replays, Test matches, field settings you can edit, tournaments, finger and wrist detail on the bat grip, more body types and faces, and motion-captured animation.
+Test matches, field settings you can edit, tournaments, finger and wrist detail on the bat grip, more body types and faces, and motion-captured animation.
