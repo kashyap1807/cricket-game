@@ -223,6 +223,31 @@ static func build(root: Node3D, home: Color, away: Color) -> Dictionary:
 	root.add_child(marker)
 	w["marker"] = marker
 
+	# Batting guides: where the ball will pitch, and the direction you are aiming.
+	var ring := MeshInstance3D.new()
+	var rt := TorusMesh.new()
+	rt.inner_radius = 0.11
+	rt.outer_radius = 0.17
+	ring.mesh = rt
+	ring.material_override = glow(Color(0.35, 0.9, 1.0), 1.4)
+	ring.scale = Vector3(1.0, 0.12, 1.0)
+	ring.visible = false
+	root.add_child(ring)
+	w["pitch_ring"] = ring
+
+	var aim := Node3D.new()
+	var aim_mat := glow(Color(1.0, 0.95, 0.4), 1.0)
+	var shaft := box(Vector3(0.09, 0.01, 5.0), aim_mat, Vector3(0.0, 0.0, 3.2), aim)
+	shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for sx in [-1.0, 1.0]:
+		# Arrow head: each barb runs from the tip (0, 5.7) back to (+-0.4, 5.2).
+		var barb := box(Vector3(0.09, 0.01, 0.66), aim_mat, Vector3(sx * 0.2, 0.0, 5.45), aim)
+		barb.rotation.y = -sx * 0.67
+		barb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aim.visible = false
+	root.add_child(aim)
+	w["aim_arrow"] = aim
+
 	var tracking := Node3D.new()
 	root.add_child(tracking)
 	w["tracking"] = tracking

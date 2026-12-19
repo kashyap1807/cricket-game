@@ -111,6 +111,13 @@ func _ready() -> void:
 	_anchor(prompt, Control.PRESET_CENTER, -600, 70, 600, 110)
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+	timing_bar = TimingBar.new()
+	timing_bar.font = ThemeDB.fallback_font
+	timing_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anchor(timing_bar, Control.PRESET_CENTER_BOTTOM, -180, -BAR_H - 78, 180, -BAR_H - 40)
+	root.add_child(timing_bar)
+	timing_bar.visible = false
+
 	commentary = _label(root, 18, Color(0.95, 0.95, 0.95))
 	_anchor(commentary, Control.PRESET_CENTER_BOTTOM, -640, -BAR_H - 34, 640, -BAR_H - 6)
 	commentary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -202,6 +209,10 @@ func _label(parent: Control, size: int, color: Color) -> Label:
 
 
 func _process(delta: float) -> void:
+	if _timing_time > 0.0:
+		_timing_time -= delta
+		if _timing_time <= 0.0:
+			timing_bar.visible = false
 	if _msg_time > 0.0:
 		_msg_time -= delta
 		if _msg_time <= 0.0:
@@ -214,6 +225,42 @@ func show_message(text: String, color: Color = WHITE, sub: String = "", seconds:
 	message.label_settings.font_color = color
 	sub_message.text = sub
 	_msg_time = seconds
+
+
+## After each of your shots: how early or late you were, on a bar with the timing zones of ShotSystem.timing_label.
+class TimingBar extends Control:
+	const RANGE := 0.12            # seconds shown either side of perfect
+	var err := 0.0
+	var font: Font
+
+	func _draw() -> void:
+		var w := size.x
+		var h := 14.0
+		var y := size.y - h - 2.0
+		var zones := [[RANGE, Color(0.85, 0.25, 0.2)], [0.1, Color(0.95, 0.6, 0.15)], [0.04, Color(0.95, 0.85, 0.25)],
+			[0.015, Color(0.3, 0.9, 0.35)]]
+		for z in zones:
+			var half: float = float(z[0]) / RANGE * w * 0.5
+			draw_rect(Rect2(w * 0.5 - half, y, half * 2.0, h), z[1])
+		draw_rect(Rect2(0, y, w, h), Color(0, 0, 0, 0.8), false, 2.0)
+		var x := w * 0.5 + clampf(err / RANGE, -1.0, 1.0) * w * 0.5
+		draw_colored_polygon(PackedVector2Array([Vector2(x - 9, y - 12), Vector2(x + 9, y - 12), Vector2(x, y + 2)]), Color.WHITE)
+		draw_line(Vector2(x, y), Vector2(x, y + h), Color.WHITE, 3.0)
+		if font != null:
+			draw_string(font, Vector2(0, y - 3), "EARLY", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.85))
+			draw_string(font, Vector2(w - 34, y - 3), "LATE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.85))
+
+
+var timing_bar: TimingBar
+var _timing_time := 0.0
+
+
+## Shows the timing of your last shot for a moment (e: seconds, negative = early).
+func show_timing(e: float) -> void:
+	timing_bar.err = e
+	timing_bar.visible = true
+	timing_bar.queue_redraw()
+	_timing_time = 2.2
 
 
 ## The red "REPLAY" tag shown during action replays.
@@ -274,7 +321,7 @@ func set_help(mode_name: String) -> void:
 	elif mode_name == "AUTO":
 		help.text = "WATCHING (computer v computer)\nK  scorecard   H  hide help   ESC  menu"
 	else:
-		help.text = "BATTING  (hold a direction, press a stroke key as the ball arrives)\nArrows  aim at that side of the screen: Up = straight, Down = fine (none = play the line)\nA  defend    S  ground shot    D  lofted    F  sweep\nhold SHIFT  back foot     C (early)  charge down the track     nothing = leave\nE  call a run / go again     Q  stop / send back     R  review an LBW\nK  scorecard   V  camera   SPACE  next ball   H  hide help   ESC  menu"
+		help.text = "BATTING  hold an arrow to aim, press S as the ball arrives\nArrows  aim (the yellow arrow shows where)   none = play the line\nS  shot along the ground    SHIFT + S  lofted    A  block    F  sweep\nthe blue ring shows where the ball will pitch   nothing = leave\nC (early)  charge down the track    E  run    Q  stay / send back\nR  review an LBW   K  scorecard   V  camera   SPACE  next ball   H  hide help"
 
 
 func toggle_help() -> void:

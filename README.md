@@ -27,13 +27,20 @@ and rules taken from the **ICC Men's T20I and ODI Playing Conditions (October 20
 
 ## Controls
 
-**Batting.** Hold a direction, then press a stroke key as the ball arrives.
+**Batting.** Hold an arrow to aim, then press **S** as the ball arrives.
+
+- A yellow arrow on the ground shows where you're aiming.
+- On Easy and Normal, a blue ring shows where the ball will pitch.
+- After each shot, a bar shows how early or late you were. Green is perfect.
+- Your footwork follows the length of the ball.
 
 | Key | Action |
 |---|---|
-| Arrows | Direction, as you see it on screen. Up = straight, Down = fine, Left/Right = that side (for a left-hander the off side is on the right). Combine them. No arrow = play the line |
-| A / S / D / F | Defend / ground shot / lofted / sweep |
-| hold Shift | Back foot (otherwise footwork follows the length) |
+| Arrows | Aim, as you see it on screen. Up = straight back past the bowler, Down = fine, Left/Right = that side. Combine them. No arrow = play the line |
+| **S** | Shot along the ground |
+| **Shift + S** (or D) | Lofted shot |
+| A | Block |
+| F | Sweep |
 | C (early) | Charge down the track |
 | nothing | Leave the ball |
 | **E** | Call a run, or go for another |

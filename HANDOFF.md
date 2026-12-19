@@ -49,6 +49,18 @@ The game didn't look like cricket: the old camera sat 52 m back with a 13° lens
   - result messages in the lower third, above the bar
   - the functions `main.gd` calls are unchanged
 
+## Also done: simpler batting
+
+- **Controls:**
+  - hold the arrows to aim, then press **S** for a shot along the ground, **Shift + S** (or D) for a lofted shot, A to block, F to sweep
+  - footwork always comes from the length (`BallResolver.auto_foot`): Shift no longer means back foot
+  - `main._aim_input()` reads the arrows
+- **Guides** (`main._update_guides()`; the nodes are made in `WorldBuilder.build` as `aim_arrow` and `pitch_ring`):
+  - a yellow arrow on the ground from the batter shows the direction you're aiming
+  - on Easy and Normal, a blue ring appears where the delivery will pitch the moment it's released
+- **Timing bar** (`Hud.TimingBar`, `hud.show_timing(e)`): after each of your shots, a bar shows how early or late you were, using the same zones as `ShotSystem.timing_label`.
+- **Not done yet:** playtesting by a person; only scripted key presses and rendered frames were checked. Up on the arrows means straight back past the bowler, which on this camera points down the screen. If that feels backwards, flip `dir.y` in `_aim_input`.
+
 ## Checked and not checked on the replay work
 
 - **Seen in rendered frames:** a boundary replay (stroke from square leg, cut to the rope camera) and a caught-behind replay (keeper and slip celebrating at the end).

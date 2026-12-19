@@ -374,6 +374,7 @@ func _process(delta: float) -> void:
 		replay.record(delta, actors, w)
 	_update_camera(delta)
 	_update_trail()
+	_update_guides()
 	if st != null and phase != Phase.MENU and phase != Phase.TOSS:
 		hud.set_score(st, _mode_name(), game.innings.size())
 		var bname := st.bowler if st.bowler != "" else st.last_over_bowler
@@ -464,6 +465,10 @@ func _release() -> void:
 	(w["marker"] as Node3D).visible = false
 	var land_v = flight["landing"]
 	var land: Vector3 = d.target if land_v == null else land_v
+	if mode == Mode.BAT and int(menu["Difficulty"]) < 2 and land_v != null:
+		var ring: Node3D = w["pitch_ring"]
+		ring.position = _vis(Vector3(land.x, 0.025, land.z))
+		ring.visible = true
 	hud.set_commentary("%s to %s  -  %s, %s" % [st.bowler, st.striker_card()["name"], last_speed,
 		("%s, %s" % [Delivery.length_name(s, land.z), Delivery.line_name(land.x)]).to_lower()])
 	if d.no_ball:
@@ -681,12 +686,14 @@ func _skip() -> void:
 
 func _bat_key(code: int) -> void:
 	match code:
-		KEY_A:
-			_user_shot("defend")
+		# One shot key: S plays along the ground, SHIFT + S goes over the top (D does the same). The arrows held
+		# at that moment pick the direction; the footwork comes from the length of the ball.
 		KEY_S:
-			_user_shot("ground")
+			_user_shot("loft" if Input.is_key_pressed(KEY_SHIFT) else "ground")
 		KEY_D:
 			_user_shot("loft")
+		KEY_A:
+			_user_shot("defend")
 		KEY_F:
 			_user_shot("sweep")
 		KEY_C:
@@ -724,19 +731,8 @@ func _bowl_key(code: int) -> void:
 func _user_shot(type: String) -> void:
 	if phase != Phase.FLIGHT or not res.is_empty():
 		return
-	var dir := Vector2.ZERO
-	if Input.is_key_pressed(KEY_LEFT):
-		dir.x -= 1.0
-	if Input.is_key_pressed(KEY_RIGHT):
-		dir.x += 1.0
-	if Input.is_key_pressed(KEY_UP):
-		dir.y += 1.0
-	if Input.is_key_pressed(KEY_DOWN):
-		dir.y -= 1.0
-	dir.x *= mir     # arrows follow the screen: for a left-hander the off side is on the right
+	var dir := _aim_input()
 	var foot := BallResolver.auto_foot(d, flight["landing"])
-	if Input.is_key_pressed(KEY_SHIFT):
-		foot = "back"
 	if charge:
 		foot = "advance"
 	if type == "sweep":
@@ -753,6 +749,40 @@ func _user_shot(type: String) -> void:
 	res = BallResolver.resolve_ball(d, flight, shot, rng, t)
 	actors.start_shot(shot, ShotSystem.SWING_TIME)
 	swing_started = true
+	hud.show_timing(e)
+
+
+## The arrow keys as a shot direction in the logic frame: x -1 off side, +1 leg side; y +1 straight, -1 fine.
+## The arrows follow the screen, so for a left-hander (field shown mirrored) the off side is on the right.
+func _aim_input() -> Vector2:
+	var dir := Vector2.ZERO
+	if Input.is_key_pressed(KEY_LEFT):
+		dir.x -= 1.0
+	if Input.is_key_pressed(KEY_RIGHT):
+		dir.x += 1.0
+	if Input.is_key_pressed(KEY_UP):
+		dir.y += 1.0
+	if Input.is_key_pressed(KEY_DOWN):
+		dir.y -= 1.0
+	dir.x *= mir
+	return dir
+
+
+## While you bat: an arrow on the ground shows where the held arrows will send the ball, and a ring shows where
+## the delivery will pitch (Easy and Normal only), so you can read the length before it lands.
+func _update_guides() -> void:
+	var arrow: Node3D = w["aim_arrow"]
+	var dir := _aim_input() if mode == Mode.BAT else Vector2.ZERO
+	var aiming := phase in [Phase.READY, Phase.RUNUP, Phase.FLIGHT] and res.is_empty() and dir != Vector2.ZERO
+	arrow.visible = aiming
+	if aiming:
+		var a := deg_to_rad(ShotSystem.angle_from_input(dir, 0.0))
+		var v := _vis(Vector3(sin(a), 0.0, cos(a)))
+		arrow.position = _vis(Vector3(0.0, 0.03, 1.0))
+		arrow.rotation = Vector3(0.0, atan2(v.x, v.z), 0.0)
+	var ring: Node3D = w["pitch_ring"]
+	if ring.visible and (phase != Phase.FLIGHT or t > land_t + 0.35):
+		ring.visible = false
 
 
 # ================================================================== outcomes
